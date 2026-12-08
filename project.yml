@@ -14,6 +14,20 @@ settings:
     SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     ENABLE_PREVIEWS: YES
+    # Privacy keys MUST live in build settings, not only in Info.plist.
+    # Root cause of the 22:25 TCC crashes (camera + speech): XcodeGen's
+    # `info: path:` shorthand silently lets Xcode 27 synthesize its own
+    # boilerplate Info.plist, dropping NSCameraUsageDescription /
+    # NSSpeechRecognitionUsageDescription etc. with no compile error.
+    # Fix: plain INFOPLIST_FILE + GENERATE_INFOPLIST_FILE: NO, plus
+    # INFOPLIST_KEY_* so the keys survive even if Xcode generates one.
+    GENERATE_INFOPLIST_FILE: NO
+    INFOPLIST_FILE: MuseLauncher/Info.plist
+    INFOPLIST_KEY_NSCameraUsageDescription: "拍照或录像后发给 Muse，作为对话的附件。"
+    INFOPLIST_KEY_NSMicrophoneUsageDescription: "语音输入 / 语音通话时使用麦克风。"
+    INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "从照片图库选择图片发给 Muse。"
+    INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "保存 Muse 生成的图片到照片图库。"
+    INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "语音输入时把说话转成文字发给 Muse。"
 
 configs:
   Debug: debug
@@ -27,8 +41,8 @@ targets:
       - path: MuseLauncher
         excludes:
           - "**/.DS_Store"
-    info:
-      path: MuseLauncher/Info.plist
+    # No `info: path:` here: that shorthand is what silently dropped the
+    # privacy keys. Info.plist is wired via INFOPLIST_FILE above.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.muselauncher.ios.app
