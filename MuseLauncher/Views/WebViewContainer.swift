@@ -29,7 +29,6 @@ struct WebViewContainer: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
-        webView.downloadDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
         webView.customUserAgent = Self.desktopUserAgent
 
@@ -115,27 +114,32 @@ struct WebViewContainer: UIViewRepresentable {
             decisionHandler(.allow)
         }
 
-        // MARK: - WKDownloadDelegate
+        // MARK: - Download handoff (WKNavigationDelegate)
 
-        @MainActor
-        func webView(_ webView: WKWebView, downloadDidBegin download: WKDownload) {
+        func webView(_ webView: WKWebView,
+                     navigationResponse: WKNavigationResponse,
+                     didBecome download: WKDownload) {
+            download.delegate = self
             parent.onDownload?("开始下载")
         }
 
-        @MainActor
-        func webView(_ webView: WKWebView, download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        // MARK: - WKDownloadDelegate
+
+        func download(_ download: WKDownload,
+                      decideDestinationUsing response: URLResponse,
+                      suggestedFilename: String,
+                      completionHandler: @escaping (URL?) -> Void) {
             let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let target = dir.appendingPathComponent(suggestedFilename)
-            completionHandler(target)
+            completionHandler(dir.appendingPathComponent(suggestedFilename))
         }
 
-        @MainActor
-        func webView(_ webView: WKWebView, downloadDidFinish download: WKDownload) {
+        func downloadDidFinish(_ download: WKDownload) {
             parent.onDownload?("下载完成，已保存到「文件」App")
         }
 
-        @MainActor
-        func webView(_ webView: WKWebView, download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        func download(_ download: WKDownload,
+                      didFailWithError error: Error,
+                      resumeData: Data?) {
             parent.onDownload?("下载失败：\(error.localizedDescription)")
         }
     }
