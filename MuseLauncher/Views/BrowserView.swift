@@ -88,7 +88,8 @@ struct BrowserView: View {
                     Image(systemName: "person.circle")
                         .font(.system(size: 20))
                 }
-                .frame(width: 36, height: 36)
+                .buttonStyle(.glass)
+                .frame(width: 40, height: 40)
 
                 HStack(spacing: 6) {
                     TextField("搜索或输入网址", text: $addressText)
@@ -106,7 +107,8 @@ struct BrowserView: View {
                         } label: {
                             Image(systemName: "arrow.clockwise")
                         }
-                        .frame(width: 28, height: 28)
+                        .buttonStyle(.glass)
+                        .frame(width: 36, height: 36)
                     }
                 }
 
@@ -121,11 +123,11 @@ struct BrowserView: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 20))
                 }
-                .frame(width: 36, height: 36)
+                .buttonStyle(.glass)
+                .frame(width: 40, height: 40)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color(uiColor: .systemBackground))
 
             WebViewContainer(
                 storeID: account.storeID,
@@ -149,11 +151,13 @@ struct BrowserView: View {
                 Button { goBackToken += 1 } label: {
                     Image(systemName: "chevron.left")
                 }
+                .buttonStyle(.glass)
                 .disabled(!canGoBack)
 
                 Button { goForwardToken += 1 } label: {
                     Image(systemName: "chevron.right")
                 }
+                .buttonStyle(.glass)
                 .disabled(!canGoForward)
 
                 Spacer()
@@ -168,10 +172,10 @@ struct BrowserView: View {
                 Button { showAccountList = true } label: {
                     Image(systemName: "rectangle.on.rectangle")
                 }
+                .buttonStyle(.glass)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
-            .background(Color(uiColor: .systemBackground))
         }
     }
 

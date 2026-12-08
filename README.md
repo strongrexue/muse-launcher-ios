@@ -5,7 +5,8 @@
 - Bundle ID：`com.seekstars.muselauncher-ios`
 - 最低系统：iOS 17.0（多持久化 WebView data store 需要）
 - 设备：iPhone + iPad
-- CI：GitHub Actions（macOS runner）产出未签名 IPA；本地用轻松签 / Sideloadly / AltStore 以个人 Apple ID 自签安装（7 天有效期，到期重签）
+- CI：GitHub Actions（`xcode-27` macOS runner）产出未签名 IPA；本地用轻松签 / Sideloadly / AltStore 以个人 Apple ID 自签安装（7 天有效期，到期重签）
+- UI：采用 iOS 26/27 的 Liquid Glass 系统风格；用 Xcode 27 构建，在 iOS 26/27 上呈玻璃效果，老系统自动退回普通样式
 
 ## 功能（MVP）
 
