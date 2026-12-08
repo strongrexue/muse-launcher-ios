@@ -103,7 +103,7 @@ struct WebViewContainer: UIViewRepresentable {
             parent.isLoading = false
         }
 
-        private func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
+        func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
             if let http = navigationResponse.response as? HTTPURLResponse,
                let disposition = http.value(forHTTPHeaderField: "Content-Disposition")?.lowercased(),
                disposition.hasPrefix("attachment"),
