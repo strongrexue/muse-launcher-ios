@@ -4,9 +4,12 @@ import PhotosUI
 /// Per-account config, opened from the drawer's chevron / long-press.
 /// Liquid Glass on iOS 26+, standard card style below that.
 /// Avatar: 1-2 characters / emoji, or an uploaded square image.
-/// Name, tags (comma separated), and proxy — proxy is shown disabled:
-/// per-account proxy is a later phase (needs a real proxy config +
-/// exit-IP verification, not a fake switch).
+/// Name, tags (comma separated), and per-account proxy: http/https/socks5
+/// + credentials, applied for real via WKWebsiteDataStore.proxyConfigurations
+/// (iOS 17+). The proxy is only saved after a health check passes:
+/// the check fetches ipinfo.io/json through the proxy and shows the exit
+/// IP / country, like Android. Password goes to the Keychain, never to
+/// UserDefaults.
 struct AccountConfigView: View {
     @ObservedObject var accountStore: AccountStore
     let account: Account
@@ -17,6 +20,15 @@ struct AccountConfigView: View {
     @State private var tagsText: String
     @State private var avatarImageData: Data?
     @State private var photoItem: PhotosPickerItem?
+    @State private var proxyEnabled: Bool
+    @State private var proxyScheme: ProxyScheme
+    @State private var proxyHost: String
+    @State private var proxyPort: String
+    @State private var proxyUsername: String
+    @State private var proxyPassword: String
+    @State private var proxyTestResult: String?
+    @State private var proxyTestPassed = false
+    @State private var proxyTesting = false
 
     init(accountStore: AccountStore, account: Account) {
         self.accountStore = accountStore
@@ -25,6 +37,24 @@ struct AccountConfigView: View {
         _avatarText = State(initialValue: account.avatarText ?? "")
         _tagsText = State(initialValue: account.tags.joined(separator: "，"))
         _avatarImageData = State(initialValue: account.avatarImageData)
+        let proxy = account.proxy ?? ProxyConfig()
+        _proxyEnabled = State(initialValue: proxy.enabled)
+        _proxyScheme = State(initialValue: proxy.scheme)
+        _proxyHost = State(initialValue: proxy.host)
+        _proxyPort = State(initialValue: proxy.port == 0 ? "" : String(proxy.port))
+        _proxyUsername = State(initialValue: proxy.username ?? "")
+        _proxyPassword = State(initialValue: KeychainHelper.getProxyPassword(accountID: account.id) ?? "")
+        _proxyTestPassed = State(initialValue: proxy.enabled)
+    }
+
+    private var proxyConfig: ProxyConfig {
+        ProxyConfig(
+            enabled: proxyEnabled,
+            scheme: proxyScheme,
+            host: proxyHost.trimmingCharacters(in: .whitespacesAndNewlines),
+            port: Int(proxyPort) ?? 0,
+            username: proxyUsername.isEmpty ? nil : proxyUsername
+        )
     }
 
     private var tags: [String] {
@@ -92,9 +122,50 @@ struct AccountConfigView: View {
             }
 
             Section("代理") {
-                Label("每账号独立代理是下一期，先不做假开关。", systemImage: "network")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Toggle("启用每账号独立代理", isOn: $proxyEnabled)
+                if proxyEnabled {
+                    Picker("协议", selection: $proxyScheme) {
+                        ForEach(ProxyScheme.allCases, id: \.self) { scheme in
+                            Text(scheme.label).tag(scheme)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    TextField("代理地址，如 127.0.0.1 或 proxy.example.com", text: $proxyHost)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                    TextField("端口，如 7890", text: $proxyPort)
+                        .keyboardType(.numberPad)
+                    TextField("用户名（可选）", text: $proxyUsername)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                    SecureField("密码（可选，存钥匙串）", text: $proxyPassword)
+                    Button(proxyTesting ? "检测中…" : "开始检测") {
+                        proxyTesting = true
+                        proxyTestResult = nil
+                        proxyTestPassed = false
+                        Task {
+                            let result = await WebViewPool.testProxy(proxyConfig, accountID: account.id, password: proxyPassword.isEmpty ? nil : proxyPassword)
+                            proxyTesting = false
+                            switch result {
+                            case .success(let info):
+                                proxyTestResult = "检测通过，出口 IP：\(info)"
+                                proxyTestPassed = true
+                            case .failure(let error):
+                                proxyTestResult = "检测失败：\(error.localizedDescription)"
+                                proxyTestPassed = false
+                            }
+                        }
+                    }
+                    .disabled(!proxyConfig.isValid || proxyTesting)
+                    if let proxyTestResult {
+                        Text(proxyTestResult)
+                            .font(.footnote)
+                            .foregroundStyle(proxyTestPassed ? .green : .red)
+                    }
+                    Text("只有检测通过才保存，代理只对这个账号生效，改代理后该账号的网页会重建一次。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle("账号设置")
@@ -106,15 +177,25 @@ struct AccountConfigView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
                     accountStore.renameAccount(account, to: name)
+                    let proxy = proxyEnabled ? proxyConfig : nil
                     accountStore.updateAccount(
                         account,
                         avatarText: avatarText.isEmpty ? nil : avatarText,
                         avatarImageData: avatarImageData,
-                        tags: tags
+                        tags: tags,
+                        proxy: proxy
                     )
+                    if let proxy, proxy.username != nil, !proxyPassword.isEmpty {
+                        KeychainHelper.saveProxyPassword(proxyPassword, accountID: account.id)
+                    } else if proxy == nil {
+                        KeychainHelper.deleteProxyPassword(accountID: account.id)
+                    }
                     dismiss()
                 }
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(
+                    name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || (proxyEnabled && !proxyTestPassed)
+                )
             }
         }
         .onChange(of: photoItem) { _, item in
@@ -125,5 +206,8 @@ struct AccountConfigView: View {
                 }
             }
         }
+        .onChange(of: proxyHost) { _, _ in proxyTestPassed = false }
+        .onChange(of: proxyPort) { _, _ in proxyTestPassed = false }
+        .onChange(of: proxyScheme) { _, _ in proxyTestPassed = false }
     }
 }

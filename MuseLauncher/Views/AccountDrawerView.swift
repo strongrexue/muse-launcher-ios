@@ -4,10 +4,13 @@ import SwiftUI
 /// iOS Liquid Glass style: frosted material, large rounded right corners,
 /// segmented Accounts/Tasks control — not a copy of Android's blue pill
 /// tabs and three-icons-per-row layout.
+/// Width 280pt on a 390pt iPhone 12 (~72%): the old 320pt left almost no
+/// web page visible. No back/forward/refresh/address row: every page is
+/// fixed to muse.ai, Android has no such row either. No separate Task Board
+/// button at the bottom: it duplicated the Tasks tab.
 /// One row = avatar + name + login dot / tags + chevron. Tap to switch,
 /// swipe left to delete, chevron / long-press for config (avatar, name,
-/// tags). Back / forward / refresh and the address bar live in the drawer,
-/// since the launcher's own top and bottom bars are gone.
+/// tags, proxy).
 struct AccountDrawerView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var settings: AppSettings
@@ -17,17 +20,10 @@ struct AccountDrawerView: View {
     let onConfigure: (Account) -> Void
     let onAddAccount: () -> Void
     let onShowGlobalSettings: () -> Void
-    let onGoBack: () -> Void
-    let onGoForward: () -> Void
-    let onRefresh: () -> Void
-    let canGoBack: Bool
-    let canGoForward: Bool
-    let onSubmitAddress: (String) -> Void
     let onClose: () -> Void
 
     @State private var tab: DrawerTab = .accounts
     @State private var searchText = ""
-    @State private var addressText = ""
 
     enum DrawerTab { case accounts, tasks }
 
@@ -49,7 +45,7 @@ struct AccountDrawerView: View {
             // Header: current account, theme toggle, close.
             HStack(spacing: 12) {
                 if let account = currentAccount {
-                    AvatarView(account: account, size: 56)
+                    AvatarView(account: account, size: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account.name)
                             .font(.title3)
@@ -85,42 +81,29 @@ struct AccountDrawerView: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
 
-            // Navigation + address, inside the drawer.
-            HStack(spacing: 8) {
-                Button(action: onGoBack) {
-                    Image(systemName: "chevron.left")
-                }
-                .modifier(GlassButtonCompat())
-                .disabled(!canGoBack)
-                Button(action: onGoForward) {
-                    Image(systemName: "chevron.right")
-                }
-                .modifier(GlassButtonCompat())
-                .disabled(!canGoForward)
-                TextField("搜索或输入网址", text: $addressText)
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-                    .keyboardType(.URL)
-                    .onSubmit {
-                        onSubmitAddress(addressText)
-                        addressText = ""
-                    }
-                Button(action: onRefresh) {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .modifier(GlassButtonCompat())
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-
             if tab == .accounts {
+                // Search sits ABOVE the List, on the glass background, not
+                // as a List row: a List row paints a white system
+                // background behind the field, which is why the search
+                // area looked like a white block in the screenshot.
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("搜索名称或标签", text: $searchText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
                 accountsList
             } else {
                 tasksList
             }
 
-            // Bottom: add account, global settings / task board.
+            // Bottom: add account, global settings only.
             VStack(spacing: 8) {
                 Button(action: onAddAccount) {
                     Label("添加 Muse 账号", systemImage: "plus.circle")
@@ -128,23 +111,17 @@ struct AccountDrawerView: View {
                 }
                 .modifier(GlassButtonCompat())
                 .frame(height: 44)
-                HStack {
-                    Button(action: onShowGlobalSettings) {
-                        Label("全局设置", systemImage: "gearshape")
-                    }
-                    .modifier(GlassButtonCompat())
-                    Spacer()
-                    Button { tab = .tasks } label: {
-                        Text("任务板")
-                            .fontWeight(.semibold)
-                    }
-                    .modifier(GlassButtonCompat())
+                Button(action: onShowGlobalSettings) {
+                    Label("全局设置", systemImage: "gearshape")
+                        .frame(maxWidth: .infinity)
                 }
+                .modifier(GlassButtonCompat())
+                .frame(height: 44)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .frame(width: 320)
+        .frame(width: 280)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .onAppear { accountStore.refreshAllLoginStatus() }
@@ -153,13 +130,6 @@ struct AccountDrawerView: View {
     @ViewBuilder
     private var accountsList: some View {
         List {
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("搜索名称或标签", text: $searchText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-            }
             ForEach(filteredAccounts) { account in
                 let loggedIn = accountStore.loginStatus[account.id] ?? false
                 HStack(spacing: 12) {
@@ -216,6 +186,7 @@ struct AccountDrawerView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     @ViewBuilder
@@ -246,5 +217,6 @@ struct AccountDrawerView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 }

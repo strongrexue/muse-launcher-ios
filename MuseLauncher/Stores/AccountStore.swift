@@ -59,11 +59,12 @@ final class AccountStore: ObservableObject {
         save()
     }
 
-    func updateAccount(_ account: Account, avatarText: String?, avatarImageData: Data?, tags: [String]) {
+    func updateAccount(_ account: Account, avatarText: String?, avatarImageData: Data?, tags: [String], proxy: ProxyConfig? = nil) {
         guard let idx = accounts.firstIndex(where: { $0.id == account.id }) else { return }
         accounts[idx].avatarText = avatarText
         accounts[idx].avatarImageData = avatarImageData
         accounts[idx].tags = tags
+        accounts[idx].proxy = proxy
         save()
     }
 
@@ -84,6 +85,7 @@ final class AccountStore: ObservableObject {
     /// a store that is still in use fails.
     func removeAccount(_ account: Account) {
         accounts.removeAll { $0.id == account.id }
+        KeychainHelper.deleteProxyPassword(accountID: account.id)
         loginStatus.removeValue(forKey: account.id)
         if lastOpenedAccountID == account.id { lastOpenedAccountID = nil }
         save()

@@ -1,24 +1,29 @@
 import SwiftUI
 import WebKit
 
-/// Full-screen browser. The launcher's own top and bottom bars are gone:
-/// the web page fills the screen, and account management lives in the
-/// left glass drawer (swipe right from the left edge to open).
+/// Full-screen browser. The launcher's own top and bottom bars are gone.
+/// Account management lives in the left glass drawer (swipe right from
+/// the left edge to open).
 /// New account -> https://muse.ai/ (the login page for an empty store).
 /// Existing account -> its last page, restored from `Account.lastURL`.
+///
+/// Safe area: the web view does NOT ignore the top safe area. The old
+/// `.ignoresSafeArea()` pushed Muse's own top bar under the iOS status
+/// bar, so the top of the page was cut off. The drawer dim layer still
+/// covers the whole screen; the drawer itself sits below the status bar
+/// via its own top padding.
+///
+/// Switching: one WKWebView per account is kept alive in WebViewPool.
+/// Switching is a show/hide, not a rebuild + reload, so it is instant
+/// and keeps scroll position and in-progress work. (Old code used
+/// `.id(account.storeID)` on a single WebViewContainer, which recreated
+/// and reloaded the whole page on every switch.)
 struct BrowserView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var settings: AppSettings
+    @ObservedObject var webViewPool: WebViewPool
     let accountID: UUID
 
-    @State private var isLoading = false
-    @State private var canGoBack = false
-    @State private var canGoForward = false
-    @State private var currentURLString = ""
-    @State private var navigateRequest: WebNavigationRequest?
-    @State private var refreshToken = 0
-    @State private var goBackToken = 0
-    @State private var goForwardToken = 0
     @State private var showDrawer = false
     @State private var toast: String?
     @State private var accountToDelete: Account?
@@ -30,39 +35,22 @@ struct BrowserView: View {
         accountStore.accounts.first { $0.id == accountID }
     }
 
-    private var startURL: URL {
-        if let last = account?.lastURL, let url = URL(string: last), url.scheme != nil {
-            return url
-        }
-        return URL(string: "https://muse.ai/")!
-    }
-
     var body: some View {
         Group {
             if let account {
                 ZStack(alignment: .leading) {
-                    WebViewContainer(
-                        storeID: account.storeID,
-                        startURL: startURL,
-                        isLoading: $isLoading,
-                        canGoBack: $canGoBack,
-                        canGoForward: $canGoForward,
-                        currentURLString: $currentURLString,
-                        navigateRequest: $navigateRequest,
-                        refreshToken: $refreshToken,
-                        goBackToken: $goBackToken,
-                        goForwardToken: $goForwardToken,
+                    PooledWebView(
+                        pool: webViewPool,
+                        account: account,
+                        onURLChange: { id, url in
+                            accountStore.updateLastURL(id, url: url)
+                            if url.contains("muse.ai") {
+                                accountStore.refreshLoginStatus(for: account)
+                            }
+                        },
                         onDownload: { message in showToast(message) }
                     )
-                    .id(account.storeID)
-                    .ignoresSafeArea()
-                    .onChange(of: currentURLString) { _, newValue in
-                        guard !newValue.isEmpty else { return }
-                        accountStore.updateLastURL(accountID, url: newValue)
-                        if newValue.contains("muse.ai") {
-                            accountStore.refreshLoginStatus(for: account)
-                        }
-                    }
+                    // No .ignoresSafeArea() here: top safe area is respected.
 
                     // Left-edge drag zone: swipe right to open the drawer.
                     // Muse is a SPA and rarely pushes WK back/forward history,
@@ -114,14 +102,6 @@ struct BrowserView: View {
                                 showDrawer = false
                             },
                             onShowGlobalSettings: { showGlobalSettings = true },
-                            onGoBack: { goBackToken += 1 },
-                            onGoForward: { goForwardToken += 1 },
-                            onRefresh: { refreshToken += 1 },
-                            canGoBack: canGoBack,
-                            canGoForward: canGoForward,
-                            onSubmitAddress: { text in
-                                navigateRequest = WebNavigationRequest(urlString: text)
-                            },
                             onClose: {
                                 withAnimation(.easeOut(duration: 0.25)) {
                                     showDrawer = false
@@ -178,11 +158,18 @@ struct BrowserView: View {
         }
         .animation(.easeOut, value: toast)
         .onAppear { accountStore.refreshAllLoginStatus() }
+        .onChange(of: account?.proxy) { _, _ in
+            // Proxy changed: drop the cached view so the next render
+            // recreates it with the new proxy (WebKit only applies a
+            // proxy to content processes created after the write).
+            webViewPool.remove(for: accountID)
+        }
     }
 
     private func deleteAccount(_ target: Account) {
         accountToDelete = nil
         let storeID = target.storeID
+        webViewPool.remove(for: target.id)
         accountStore.removeAccount(target)
         WebViewContainer.removeStore(for: storeID) { error in
             if error != nil {

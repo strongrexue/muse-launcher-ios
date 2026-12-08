@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var settings: AppSettings
+    @ObservedObject var webViewPool: WebViewPool
 
     private var selectedID: UUID? {
         if let id = accountStore.lastOpenedAccountID,
@@ -16,7 +17,7 @@ struct ContentView: View {
         NavigationStack {
             Group {
                 if let id = selectedID {
-                    BrowserView(accountStore: accountStore, settings: settings, accountID: id)
+                    BrowserView(accountStore: accountStore, settings: settings, webViewPool: webViewPool, accountID: id)
                 } else {
                     ProgressView()
                 }

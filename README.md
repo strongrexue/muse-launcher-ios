@@ -10,10 +10,11 @@
 
 ## 功能
 
-- 左侧玻璃抽屉管账号：左边缘右滑拉出，账号 / 任务两个 tab，搜索按名称或标签过滤，点行切换、左滑删除、长按 / 点箭头进配置；后退 / 前进 / 刷新和地址栏都在抽屉里，启动器自己的顶部和底部栏已去掉，网页全屏
-- 每个账号固定一个 UUID 数据仓，切换即登录态隔离；新账号默认打开 `https://muse.ai/`（登录页），切回已有账号恢复上次页面
+- 左侧玻璃抽屉管账号：左边缘右滑拉出，宽 280pt，账号 / 任务两个 tab，搜索按名称或标签过滤（搜索框在玻璃底上，不是白底 List 行），点行切换、左滑删除、长按 / 点箭头进配置；启动器自己的顶部和底部栏已去掉，网页全屏，顶部留出系统状态栏；没有后退 / 前进 / 刷新 / 地址栏（都固定走 muse.ai），没有单独的任务板按钮（跟任务 tab 重合）
+- 每个账号一个常驻 WKWebView，切换账号是显示 / 隐藏，不重建、不重载，所以切换快、滚动位置和进行中的任务都保留；每个账号固定一个 UUID 数据仓，切换即登录态隔离；新账号默认打开 `https://muse.ai/`（登录页），切回已有账号恢复上次页面
 - 账号可改头像（1-2 字 / Emoji / 上传图片）、改名、打标签；登录状态按 `hatch_sess` Cookie 显示绿点
-- 全局设置：外观主题、界面语言、自动审批 L0/L1（L2/L3 在 iOS 后台做不了）、主任务面板（前台版）、任务完成提示音、下载目录；每账号独立代理和 NAS 同步是下一期
+- 每账号独立代理：HTTP / HTTPS / SOCKS5 + 用户名密码（密码存钥匙串），经 `WKWebsiteDataStore.proxyConfigurations`（iOS 17+）真实生效；只在检测通过（ipinfo 出口 IP / 国家）后才保存，改代理后该账号网页重建一次；全局设置里也有不走代理的出口 IP 检测
+- 全局设置：外观主题、界面语言、自动审批 L0/L1（只保存设置）、主任务面板（前台版）、任务完成提示音、下载目录；NAS 同步是下一期
 - 输入框：移动端 UA，`+` 菜单有照片图库 / 拍照或录像 / 选取文件，空输入框框尾是麦克风；相机 / 麦克风权限已接管，只放行 muse.ai 域名
 - 下载文件保存到 iOS「文件」App（Documents 目录）
 - 账号数据存于 UserDefaults，不会上传；UI 用 iOS 26/27 Liquid Glass，老系统自动退回普通样式
@@ -69,6 +70,7 @@ MuseLauncher/
   Views/GlobalSettingsView.swift 全局设置
   Views/AvatarView.swift       头像
   Views/GlassButtonCompat.swift Liquid Glass 按钮（iOS 26+，老系统退回）
-  Views/WebViewContainer.swift WKWebView + 持久化 data store + 下载 + 相机/麦克风
+  Views/WebViewContainer.swift WKWebView + 持久化 data store + 下载 + 相机/麦克风（保留作 removeStore / UA 常量）
+  Views/WebViewPool.swift        每账号常驻 WKWebView 池 + 每账号代理
   Info.plist                   相机 / 麦克风 / 相册 / 语音识别权限说明
 ```

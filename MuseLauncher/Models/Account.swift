@@ -24,6 +24,8 @@ struct Account: Codable, Identifiable, Equatable {
     /// Nil = open https://muse.ai/ (which is the login page for a new
     /// account with an empty data store).
     var lastURL: String?
+    /// Per-account proxy. Password lives in the Keychain, not here.
+    var proxy: ProxyConfig?
 
     var displayAvatarText: String {
         if let avatarText, !avatarText.isEmpty { return avatarText }
@@ -32,7 +34,7 @@ struct Account: Codable, Identifiable, Equatable {
 
     init(id: UUID = UUID(), name: String, storeID: UUID = UUID(), createdAt: Date = Date(),
          avatarText: String? = nil, avatarImageData: Data? = nil,
-         tags: [String] = [], lastURL: String? = nil) {
+         tags: [String] = [], lastURL: String? = nil, proxy: ProxyConfig? = nil) {
         self.id = id
         self.name = name
         self.storeID = storeID
@@ -41,11 +43,12 @@ struct Account: Codable, Identifiable, Equatable {
         self.avatarImageData = avatarImageData
         self.tags = tags
         self.lastURL = lastURL
+        self.proxy = proxy
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, storeID, createdAt
-        case avatarText, avatarImageData, tags, lastURL
+        case avatarText, avatarImageData, tags, lastURL, proxy
     }
 
     init(from decoder: Decoder) throws {
@@ -58,5 +61,6 @@ struct Account: Codable, Identifiable, Equatable {
         avatarImageData = try c.decodeIfPresent(Data.self, forKey: .avatarImageData)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         lastURL = try c.decodeIfPresent(String.self, forKey: .lastURL)
+        proxy = try c.decodeIfPresent(ProxyConfig.self, forKey: .proxy)
     }
 }

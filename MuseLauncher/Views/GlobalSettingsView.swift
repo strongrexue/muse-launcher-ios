@@ -7,6 +7,8 @@ import SwiftUI
 struct GlobalSettingsView: View {
     @ObservedObject var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
+    @State private var proxyCheckResult: String?
+    @State private var proxyChecking = false
 
     var body: some View {
         List {
@@ -60,6 +62,31 @@ struct GlobalSettingsView: View {
                 Text("任一账号回复完成时响铃。iOS 后台账号完成时不保证能响。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("全局代理检测") {
+                Text("检测当前网络的出口 IP / 国家（不走任何账号代理）。每账号的代理在账号设置里单独检测。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button(proxyChecking ? "检测中…" : "开始检测") {
+                    proxyChecking = true
+                    proxyCheckResult = nil
+                    Task {
+                        do {
+                            let (data, _) = try await URLSession.shared.data(from: URL(string: "https://ipinfo.io/json")!)
+                            struct Info: Decodable { var ip: String; var country: String?; var city: String? }
+                            let info = try JSONDecoder().decode(Info.self, from: data)
+                            proxyCheckResult = "出口 IP：\(info.ip) · \(info.country ?? "") \(info.city ?? "")"
+                        } catch {
+                            proxyCheckResult = "检测失败：\(error.localizedDescription)"
+                        }
+                        proxyChecking = false
+                    }
+                }
+                .disabled(proxyChecking)
+                if let proxyCheckResult {
+                    Text(proxyCheckResult).font(.footnote)
+                }
             }
 
             Section("下载目录") {
