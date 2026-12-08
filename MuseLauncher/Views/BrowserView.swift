@@ -24,10 +24,6 @@ struct BrowserView: View {
     @ObservedObject var webViewPool: WebViewPool
     let accountID: UUID
 
-    @StateObject private var dictation = DictationManager()
-    @State private var showDictation = false
-    @State private var showCamera = false
-    @State private var keyboardVisible = false
     @State private var showDrawer = false
     @State private var toast: String?
     @State private var accountToDelete: Account?
@@ -56,55 +52,13 @@ struct BrowserView: View {
                     )
                     // No .ignoresSafeArea() here: top safe area is respected.
 
-                    // Native dictation button. The web mic button never
-                    // appears in WKWebView (webkitSpeechRecognition is a
-                    // dead end there), so this is the voice input: a glass
-                    // mic at the bottom-right, above Muse's bottom tab bar.
-                    // Hidden while the keyboard is up (the user is typing,
-                    // and the web send button is in that corner) and while
-                    // the drawer is open.
-                    if !showDrawer && !keyboardVisible {
-                        VStack {
-                            Spacer()
-                            HStack {
-                                Spacer()
-                                VStack(spacing: 12) {
-                                    // Native camera: WKWebView's Take Photo
-                                    // still crashes on this phone, so this
-                                    // opens the camera directly and saves
-                                    // to the Photo Library (attach via +).
-                                    Button {
-                                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                                            showCamera = true
-                                        } else {
-                                            showToast("这台设备没有相机")
-                                        }
-                                    } label: {
-                                        Image(systemName: "camera.fill")
-                                            .font(.title3)
-                                            .frame(width: 52, height: 52)
-                                            .background(.ultraThinMaterial, in: Circle())
-                                            .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
-                                    }
-                                    .buttonStyle(.plain)
-                                    Button {
-                                        dictation.setLocale(settings.language == .en ? Locale(identifier: "en-US") : Locale(identifier: "zh-Hans"))
-                                        showDictation = true
-                                        Task { await dictation.start() }
-                                    } label: {
-                                        Image(systemName: "mic.fill")
-                                            .font(.title3)
-                                            .frame(width: 52, height: 52)
-                                            .background(.ultraThinMaterial, in: Circle())
-                                            .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.trailing, 16)
-                                .padding(.bottom, 110)
-                            }
-                        }
-                    }
+                    // No floating native buttons any more. The + menu Take
+                    // Photo works now that the privacy keys reach the built
+                    // app, and the Muse web composer shows its own mic
+                    // button in the dialog once mic permission is granted
+                    // (verified on device 2026-12-08). The native camera /
+                    // dictation code stays in the repo as a fallback, but
+                    // nothing on screen floats over the web page any more.
 
                     // Left-edge drag zone: swipe right to open the drawer.
                     // Muse is a SPA and rarely pushes WK back/forward history,
@@ -189,33 +143,6 @@ struct BrowserView: View {
             NavigationStack {
                 GlobalSettingsView(settings: settings)
             }
-        }
-        .sheet(isPresented: $showCamera) {
-            NativeCameraPicker { success, message in
-                showCamera = false
-                if success, !message.isEmpty { showToast(message) }
-            }
-            .ignoresSafeArea()
-        }
-        .sheet(isPresented: $showDictation, onDismiss: {
-            if dictation.isRecording { dictation.stop() }
-        }) {
-            DictationSheet(dictation: dictation) { text in
-                webViewPool.insertText(text, for: accountID) { inserted in
-                    if inserted {
-                        showToast("已插入到输入框")
-                    } else {
-                        UIPasteboard.general.string = text
-                        showToast("没找到输入框，已复制，粘贴过去就行")
-                    }
-                }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardVisible = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardVisible = false
         }
         .alert("删除账号", isPresented: $showDeleteConfirm, presenting: accountToDelete) { target in
             Button("删除", role: .destructive) {

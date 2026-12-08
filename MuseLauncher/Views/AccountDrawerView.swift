@@ -4,10 +4,9 @@ import SwiftUI
 /// iOS Liquid Glass style: frosted material, large rounded right corners,
 /// segmented Accounts/Tasks control — not a copy of Android's blue pill
 /// tabs and three-icons-per-row layout.
-/// Adaptive width: 78% of the screen, clamped to 280-340pt. Fixed 320pt
-/// was too wide on iPhone 12 (390pt) and would be worse on a Pro Max
-/// (430pt) if it were fixed the other way; a fixed 280pt would be too
-/// narrow on an iPad. iPhone 12 -> ~304pt, Pro Max -> ~335pt, iPad -> 340pt.
+/// Adaptive width: 72% of the screen, clamped to 260-320pt. 78% was
+/// still too wide on iPhone 12 (304pt). iPhone 12 -> ~281pt,
+/// Pro Max (430pt) -> ~310pt, iPad -> 320pt.
 /// No back/forward/refresh/address row: every page is
 /// fixed to muse.ai, Android has no such row either. No separate Task Board
 /// button at the bottom: it duplicated the Tasks tab.
@@ -33,7 +32,7 @@ struct AccountDrawerView: View {
     /// Adaptive drawer width, see the header comment.
     static var drawerWidth: CGFloat {
         let screenWidth = UIScreen.main.bounds.width
-        return min(max(screenWidth * 0.78, 280), 340)
+        return min(max(screenWidth * 0.72, 260), 320)
     }
 
     private var currentAccount: Account? {
@@ -141,39 +140,45 @@ struct AccountDrawerView: View {
         List {
             ForEach(filteredAccounts) { account in
                 let loggedIn = accountStore.loginStatus[account.id] ?? false
+                // Whole row switches, chevron still opens config: the row
+                // itself is an onTapGesture, the chevron is a real Button.
+                // A child Button wins over a parent tap gesture, so tapping
+                // the chevron only opens config, tapping anywhere else
+                // (avatar, name, tags, blank space) switches accounts.
                 HStack(spacing: 12) {
                     AvatarView(account: account, size: 48)
-                    Button { onSelect(account) } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(account.name)
-                                .font(.headline)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(loggedIn ? Color.green : Color.gray)
-                                    .frame(width: 7, height: 7)
-                                Text(loggedIn ? "已登录" : "未登录")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(account.name)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(loggedIn ? Color.green : Color.gray)
+                                .frame(width: 7, height: 7)
+                            Text(loggedIn ? "已登录" : "未登录")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            ForEach(account.tags, id: \.self) { tag in
+                                Text(tag)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                ForEach(account.tags, id: \.self) { tag in
-                                    Text(tag)
-                                        .font(.caption)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(.secondary.opacity(0.15), in: Capsule())
-                                }
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.secondary.opacity(0.15), in: Capsule())
                             }
                         }
                     }
-                    .buttonStyle(.plain)
                     Spacer()
                     Button { onConfigure(account) } label: {
                         Image(systemName: "chevron.right")
                             .foregroundStyle(.secondary)
+                            .padding(8)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { onSelect(account) }
                 .listRowBackground(
                     account.id == currentAccountID
                         ? Color.accentColor.opacity(0.12)
@@ -200,6 +205,11 @@ struct AccountDrawerView: View {
 
     @ViewBuilder
     private var tasksList: some View {
+        // Every row needs an explicit clear background: List rows paint
+        // their own white system background by default, which is why the
+        // Tasks tab looked like a white block on the glass drawer even
+        // though .scrollContentBackground(.hidden) was set. Same fix the
+        // search field got: rows must be transparent, glass shows through.
         List {
             if settings.taskPanelEnabled {
                 Section("跨账号简报（前台版）") {
@@ -211,15 +221,19 @@ struct AccountDrawerView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
+                        .listRowBackground(Color.clear)
                     }
                 }
                 Text("iOS 上只在前台轮询，后台账号不更新；任务完成提示音同理。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
             } else {
                 Section {
                     Text("主任务面板未开启。")
+                        .listRowBackground(Color.clear)
                     Button("去全局设置开启") { onShowGlobalSettings() }
+                        .listRowBackground(Color.clear)
                 } footer: {
                     Text("实时汇总各账号进行中 / 待审核 / 已完成对话，点击卡片直达并移除。")
                 }
@@ -227,5 +241,6 @@ struct AccountDrawerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .background(Color.clear)
     }
 }
