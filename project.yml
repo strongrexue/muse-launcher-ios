@@ -30,7 +30,7 @@ targets:
       path: MuseLauncher/Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.seekstars.muselauncher-ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.muselauncher.ios.app
         PRODUCT_NAME: MuseLauncher
         DISPLAY_NAME: Muse Launcher
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"

@@ -2,7 +2,7 @@
 
 自用/朋友用的 iOS 版 muse.ai 多账号启动器：SwiftUI + WKWebView，每个账号一个 iOS 17+ `WKWebsiteDataStore(forIdentifier:)`，登录 Cookie / localStorage 完全隔离；仓库不依赖 Flutter/CocoaPods/SPM。
 
-- Bundle ID：`com.seekstars.muselauncher-ios`
+- Bundle ID：`com.muselauncher.ios.app`
 - 最低系统：iOS 17.0（多持久化 WebView data store 需要）
 - 设备：iPhone + iPad
 - CI：GitHub Actions（`xcode-27` macOS runner）产出未签名 IPA；本地用轻松签 / Sideloadly / AltStore 以个人 Apple ID 自签安装（7 天有效期，到期重签）
