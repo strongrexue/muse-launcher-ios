@@ -217,7 +217,8 @@ final class WebViewPool: ObservableObject {
             // httpCONNECTProxy initializer as http.
             config = ProxyConfiguration(httpCONNECTProxy: endpoint)
         case .socks5:
-            config = ProxyConfiguration(socks5Proxy: endpoint)
+            // WebKit spells it socksv5Proxy, not socks5Proxy.
+            config = ProxyConfiguration(socksv5Proxy: endpoint)
         }
         if let username = proxy.username, !username.isEmpty,
            let password = KeychainHelper.getProxyPassword(accountID: accountID) {
