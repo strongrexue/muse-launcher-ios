@@ -4,8 +4,11 @@ import SwiftUI
 /// iOS Liquid Glass style: frosted material, large rounded right corners,
 /// segmented Accounts/Tasks control — not a copy of Android's blue pill
 /// tabs and three-icons-per-row layout.
-/// Width 280pt on a 390pt iPhone 12 (~72%): the old 320pt left almost no
-/// web page visible. No back/forward/refresh/address row: every page is
+/// Adaptive width: 78% of the screen, clamped to 280-340pt. Fixed 320pt
+/// was too wide on iPhone 12 (390pt) and would be worse on a Pro Max
+/// (430pt) if it were fixed the other way; a fixed 280pt would be too
+/// narrow on an iPad. iPhone 12 -> ~304pt, Pro Max -> ~335pt, iPad -> 340pt.
+/// No back/forward/refresh/address row: every page is
 /// fixed to muse.ai, Android has no such row either. No separate Task Board
 /// button at the bottom: it duplicated the Tasks tab.
 /// One row = avatar + name + login dot / tags + chevron. Tap to switch,
@@ -26,6 +29,12 @@ struct AccountDrawerView: View {
     @State private var searchText = ""
 
     enum DrawerTab { case accounts, tasks }
+
+    /// Adaptive drawer width, see the header comment.
+    static var drawerWidth: CGFloat {
+        let screenWidth = UIScreen.main.bounds.width
+        return min(max(screenWidth * 0.78, 280), 340)
+    }
 
     private var currentAccount: Account? {
         accountStore.accounts.first { $0.id == currentAccountID }
@@ -121,7 +130,7 @@ struct AccountDrawerView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .frame(width: 280)
+        .frame(width: AccountDrawerView.drawerWidth)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .onAppear { accountStore.refreshAllLoginStatus() }

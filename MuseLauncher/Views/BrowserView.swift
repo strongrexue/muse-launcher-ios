@@ -26,6 +26,7 @@ struct BrowserView: View {
 
     @StateObject private var dictation = DictationManager()
     @State private var showDictation = false
+    @State private var showCamera = false
     @State private var keyboardVisible = false
     @State private var showDrawer = false
     @State private var toast: String?
@@ -67,18 +68,38 @@ struct BrowserView: View {
                             Spacer()
                             HStack {
                                 Spacer()
-                                Button {
-                                    dictation.setLocale(settings.language == .en ? Locale(identifier: "en-US") : Locale(identifier: "zh-Hans"))
-                                    showDictation = true
-                                    Task { await dictation.start() }
-                                } label: {
-                                    Image(systemName: "mic.fill")
-                                        .font(.title3)
-                                        .frame(width: 52, height: 52)
-                                        .background(.ultraThinMaterial, in: Circle())
-                                        .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
+                                VStack(spacing: 12) {
+                                    // Native camera: WKWebView's Take Photo
+                                    // still crashes on this phone, so this
+                                    // opens the camera directly and saves
+                                    // to the Photo Library (attach via +).
+                                    Button {
+                                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                                            showCamera = true
+                                        } else {
+                                            showToast("这台设备没有相机")
+                                        }
+                                    } label: {
+                                        Image(systemName: "camera.fill")
+                                            .font(.title3)
+                                            .frame(width: 52, height: 52)
+                                            .background(.ultraThinMaterial, in: Circle())
+                                            .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                    Button {
+                                        dictation.setLocale(settings.language == .en ? Locale(identifier: "en-US") : Locale(identifier: "zh-Hans"))
+                                        showDictation = true
+                                        Task { await dictation.start() }
+                                    } label: {
+                                        Image(systemName: "mic.fill")
+                                            .font(.title3)
+                                            .frame(width: 52, height: 52)
+                                            .background(.ultraThinMaterial, in: Circle())
+                                            .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                                 .padding(.trailing, 16)
                                 .padding(.bottom, 110)
                             }
@@ -168,6 +189,13 @@ struct BrowserView: View {
             NavigationStack {
                 GlobalSettingsView(settings: settings)
             }
+        }
+        .sheet(isPresented: $showCamera) {
+            NativeCameraPicker { success, message in
+                showCamera = false
+                if success, !message.isEmpty { showToast(message) }
+            }
+            .ignoresSafeArea()
         }
         .sheet(isPresented: $showDictation, onDismiss: {
             if dictation.isRecording { dictation.stop() }
