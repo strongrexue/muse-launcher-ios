@@ -1,0 +1,36 @@
+name: MuseLauncher
+options:
+  bundleIdPrefix: com.seekstars
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    ENABLE_PREVIEWS: YES
+
+configs:
+  Debug: debug
+  Release: release
+
+targets:
+  MuseLauncher:
+    type: application
+    platform: iOS
+    sources:
+      - path: MuseLauncher
+        excludes:
+          - "**/.DS_Store"
+    info:
+      path: MuseLauncher/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.seekstars.muselauncher-ios
+        PRODUCT_NAME: MuseLauncher
+        DISPLAY_NAME: Muse Launcher
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"

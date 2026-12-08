@@ -1,0 +1,22 @@
+# Xcode / xcodegen generated
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+*.xccheckout
+*.xcuserstate
+xcuserdata/
+
+# SwiftPM / CocoaPods (unused, kept for safety)
+Pods/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Local signing material (never commit)
+*.p12
+*.mobileprovision
+*.ipa
+*.cer
+*.p8
