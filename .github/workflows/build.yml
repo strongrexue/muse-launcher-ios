@@ -31,6 +31,13 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="" \
             archive
 
+      - name: Ad-hoc sign app bundle
+        run: |
+          codesign --force --sign - --timestamp=none --generate-entitlement-der \
+            "build/MuseLauncher.xcarchive/Products/Applications/MuseLauncher.app"
+          codesign --verify --verbose=2 \
+            "build/MuseLauncher.xcarchive/Products/Applications/MuseLauncher.app"
+
       - name: Package unsigned IPA
         run: |
           mkdir -p build/ipa/Payload
