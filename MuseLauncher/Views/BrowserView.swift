@@ -88,7 +88,7 @@ struct BrowserView: View {
                     Image(systemName: "person.circle")
                         .font(.system(size: 20))
                 }
-                .buttonStyle(.glass)
+                .modifier(GlassButtonCompat())
                 .frame(width: 40, height: 40)
 
                 HStack(spacing: 6) {
@@ -107,7 +107,7 @@ struct BrowserView: View {
                         } label: {
                             Image(systemName: "arrow.clockwise")
                         }
-                        .buttonStyle(.glass)
+                        .modifier(GlassButtonCompat())
                         .frame(width: 36, height: 36)
                     }
                 }
@@ -123,7 +123,7 @@ struct BrowserView: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 20))
                 }
-                .buttonStyle(.glass)
+                .modifier(GlassButtonCompat())
                 .frame(width: 40, height: 40)
             }
             .padding(.horizontal, 10)
@@ -151,13 +151,13 @@ struct BrowserView: View {
                 Button { goBackToken += 1 } label: {
                     Image(systemName: "chevron.left")
                 }
-                .buttonStyle(.glass)
+                .modifier(GlassButtonCompat())
                 .disabled(!canGoBack)
 
                 Button { goForwardToken += 1 } label: {
                     Image(systemName: "chevron.right")
                 }
-                .buttonStyle(.glass)
+                .modifier(GlassButtonCompat())
                 .disabled(!canGoForward)
 
                 Spacer()
@@ -172,7 +172,7 @@ struct BrowserView: View {
                 Button { showAccountList = true } label: {
                     Image(systemName: "rectangle.on.rectangle")
                 }
-                .buttonStyle(.glass)
+                .modifier(GlassButtonCompat())
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)

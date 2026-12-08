@@ -62,8 +62,8 @@ struct WebViewContainer: UIViewRepresentable {
         }
     }
 
-    static func removeStore(for storeID: UUID, completion: ((Error?) -> Void)? = nil) {
-        WKWebsiteDataStore.remove(forIdentifier: storeID, completionHandler: completion)
+    static func removeStore(for storeID: UUID, completion: (@Sendable (Error?) -> Void)? = nil) {
+        WKWebsiteDataStore.remove(forIdentifier: storeID, completionHandler: completion ?? { _ in })
     }
 
     private static let desktopUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
@@ -103,7 +103,7 @@ struct WebViewContainer: UIViewRepresentable {
             parent.isLoading = false
         }
 
-        func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        private func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
             if let http = navigationResponse.response as? HTTPURLResponse,
                let disposition = http.value(forHTTPHeaderField: "Content-Disposition")?.lowercased(),
                disposition.hasPrefix("attachment"),
@@ -128,7 +128,7 @@ struct WebViewContainer: UIViewRepresentable {
         func download(_ download: WKDownload,
                       decideDestinationUsing response: URLResponse,
                       suggestedFilename: String,
-                      completionHandler: @escaping (URL?) -> Void) {
+                      completionHandler: @escaping @MainActor @Sendable (URL?) -> Void) {
             let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             completionHandler(dir.appendingPathComponent(suggestedFilename))
         }
