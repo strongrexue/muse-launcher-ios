@@ -31,6 +31,15 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="" \
             archive
 
+      - name: Verify camera/mic/photo/speech keys are in the built app
+        run: |
+          APP="build/MuseLauncher.xcarchive/Products/Applications/MuseLauncher.app"
+          for KEY in NSCameraUsageDescription NSMicrophoneUsageDescription NSPhotoLibraryUsageDescription NSPhotoLibraryAddUsageDescription NSSpeechRecognitionUsageDescription; do
+            VALUE=$(/usr/libexec/PlistBuddy -c "Print :$KEY" "$APP/Info.plist" 2>/dev/null || true)
+            if [ -z "$VALUE" ]; then echo "MISSING $KEY in built Info.plist — Take Photo / mic will TCC-crash"; exit 1; fi
+            echo "$KEY: $VALUE"
+          done
+
       - name: Ad-hoc sign app bundle
         run: |
           codesign --force --sign - --timestamp=none --generate-entitlement-der \
