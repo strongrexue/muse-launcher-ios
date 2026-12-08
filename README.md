@@ -15,7 +15,8 @@
 - 账号可改头像（1-2 字 / Emoji / 上传图片）、改名、打标签；登录状态按 `hatch_sess` Cookie 显示绿点
 - 每账号独立代理：HTTP / HTTPS / SOCKS5 + 用户名密码（密码存钥匙串），经 `WKWebsiteDataStore.proxyConfigurations`（iOS 17+）真实生效；只在检测通过（ipinfo 出口 IP / 国家）后才保存，改代理后该账号网页重建一次；全局设置里也有不走代理的出口 IP 检测
 - 全局设置：外观主题、界面语言、自动审批 L0/L1（只保存设置）、主任务面板（前台版）、任务完成提示音、下载目录；NAS 同步是下一期
-- 输入框：移动端 UA，`+` 菜单有照片图库 / 拍照或录像 / 选取文件，空输入框框尾是麦克风；相机 / 麦克风权限已接管，只放行 muse.ai 域名
+- 输入框：移动端 UA，`+` 菜单有照片图库 / 拍照或录像 / 选取文件；相机 / 麦克风权限已接管，只放行 muse.ai 域名
+- 语音输入：网页麦克风在 WKWebView 里出不来（webkitSpeechRecognition 是死路），所以是原生语音：右下角玻璃麦克风按钮，点开录音，系统识别（SFSpeechRecognizer）转文字，停了插进输入框，插不进就自动复制
 - 下载文件保存到 iOS「文件」App（Documents 目录）
 - 账号数据存于 UserDefaults，不会上传；UI 用 iOS 26/27 Liquid Glass，老系统自动退回普通样式
 
@@ -71,6 +72,8 @@ MuseLauncher/
   Views/AvatarView.swift       头像
   Views/GlassButtonCompat.swift Liquid Glass 按钮（iOS 26+，老系统退回）
   Views/WebViewContainer.swift WKWebView + 持久化 data store + 下载 + 相机/麦克风（保留作 removeStore / UA 常量）
-  Views/WebViewPool.swift        每账号常驻 WKWebView 池 + 每账号代理
+  Views/WebViewPool.swift        每账号常驻 WKWebView 池 + 每账号代理 + 语音文字插入
+  Models/DictationManager.swift  原生语音识别（SFSpeechRecognizer）
+  Views/DictationSheet.swift     语音输入面板
   Info.plist                   相机 / 麦克风 / 相册 / 语音识别权限说明
 ```

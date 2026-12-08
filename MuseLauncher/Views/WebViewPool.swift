@@ -152,6 +152,46 @@ final class WebViewPool: ObservableObject {
         return webView
     }
 
+    /// Insert dictation text into the Muse composer of the given account.
+    /// Tries a <textarea> first (React-safe native value setter + input
+    /// event), then a contenteditable composer. Calls back with whether
+    /// anything was inserted; the caller falls back to the clipboard.
+    func insertText(_ text: String, for accountID: UUID, completion: @escaping (Bool) -> Void) {
+        guard let webView = webViews[accountID] else { completion(false); return }
+        guard let jsonText = try? JSONSerialization.data(withJSONObject: [text], options: []),
+              var json = String(data: jsonText, encoding: .utf8) else {
+            completion(false)
+            return
+        }
+        // json is ["..."]; strip the array brackets to get a quoted string.
+        json.removeFirst()
+        json.removeLast()
+        let script = """
+        (function(){
+          var t = \(json);
+          var ta = document.querySelector('textarea');
+          if (ta) {
+            ta.focus();
+            var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+            setter.call(ta, (ta.value ? ta.value + ' ' : '') + t);
+            ta.dispatchEvent(new Event('input', {bubbles: true}));
+            return true;
+          }
+          var ce = document.querySelector('[contenteditable="true"]');
+          if (ce) {
+            ce.focus();
+            document.execCommand('insertText', false, t);
+            ce.dispatchEvent(new Event('input', {bubbles: true}));
+            return true;
+          }
+          return false;
+        })()
+        """
+        webView.evaluateJavaScript(script) { result, _ in
+            completion((result as? Bool) ?? false)
+        }
+    }
+
     /// Drop the cached view for an account. The next switch recreates it
     /// (with the account's current proxy). Used when the proxy changes
     /// and when the account is deleted.
