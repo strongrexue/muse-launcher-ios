@@ -6,10 +6,11 @@ import SwiftUI
 /// hidden behind a switch that does nothing.
 ///
 /// - Theme / language / download folder: native, works.
-/// - Auto-approve L0/L1: foreground only. L2/L3 (multi-account sync and
-///   full background keep-alive) cannot work on iOS: the system suspends
-///   the app 5-30s after it goes to the background, so they are shown
-///   disabled with that reason.
+/// - Auto-approve: L0 off, L1 current page, L2 all accounts while the
+///   app is in the foreground (hidden pooled web views are still alive,
+///   so their approve buttons can be clicked too). L3 full background
+///   keep-alive cannot work on iOS: the system suspends the app 5-30s
+///   after it goes to the background, so it is not offered.
 /// - Main task panel / task-complete sound: foreground only, same reason.
 /// - Version update: iOS sideloaded IPAs cannot self-install, so this only
 ///   checks GitHub Releases and shows the download link.
@@ -43,7 +44,8 @@ final class AppSettings: ObservableObject {
     @Published var language: AppLanguage {
         didSet { save() }
     }
-    /// 0 = off, 1 = current page only. 2/3 are not offered on iOS.
+    /// 0 = off, 1 = current page only, 2 = all accounts (foreground).
+    /// 3 (background keep-alive) is not offered on iOS.
     @Published var autoApproveLevel: Int {
         didSet { save() }
     }

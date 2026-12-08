@@ -12,3 +12,31 @@ struct GlassButtonCompat: ViewModifier {
         }
     }
 }
+
+extension View {
+    /// A List presented on a glass sheet: plain rows with no opaque
+    /// scroll background, so the sheet's frosted material shows through.
+    /// Use with `glassListRow()` on every row: List rows paint their own
+    /// white system background by default, and `.scrollContentBackground`
+    /// alone does not remove it (same bug the drawer Tasks tab had).
+    func glassList() -> some View {
+        self
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.clear)
+    }
+
+    /// One row of a glass-sheet List: transparent background.
+    func glassListRow() -> some View {
+        listRowBackground(Color.clear)
+    }
+
+    /// A bottom sheet with the same frosted Liquid Glass as the drawer.
+    /// Applied at the presentation site (BrowserView), not inside the
+    /// sheet's own view: the sheet's background belongs to the container.
+    func glassSheet() -> some View {
+        self
+            .presentationBackground(.ultraThinMaterial)
+            .presentationCornerRadius(24)
+    }
+}

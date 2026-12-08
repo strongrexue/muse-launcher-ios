@@ -205,11 +205,7 @@ struct AccountDrawerView: View {
 
     @ViewBuilder
     private var tasksList: some View {
-        // Every row needs an explicit clear background: List rows paint
-        // their own white system background by default, which is why the
-        // Tasks tab looked like a white block on the glass drawer even
-        // though .scrollContentBackground(.hidden) was set. Same fix the
-        // search field got: rows must be transparent, glass shows through.
+        // Glass list: every row transparent, see glassListRow().
         List {
             if settings.taskPanelEnabled {
                 Section("跨账号简报（前台版）") {
@@ -221,26 +217,24 @@ struct AccountDrawerView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                        .listRowBackground(Color.clear)
+                        .glassListRow()
                     }
                 }
                 Text("iOS 上只在前台轮询，后台账号不更新；任务完成提示音同理。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .listRowBackground(Color.clear)
+                    .glassListRow()
             } else {
                 Section {
                     Text("主任务面板未开启。")
-                        .listRowBackground(Color.clear)
+                        .glassListRow()
                     Button("去全局设置开启") { onShowGlobalSettings() }
-                        .listRowBackground(Color.clear)
+                        .glassListRow()
                 } footer: {
                     Text("实时汇总各账号进行中 / 待审核 / 已完成对话，点击卡片直达并移除。")
                 }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Color.clear)
+        .glassList()
     }
 }

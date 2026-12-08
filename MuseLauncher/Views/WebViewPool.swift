@@ -17,7 +17,7 @@ final class WebViewState: ObservableObject {
     @Published var currentURLString = ""
 }
 
-final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     let accountID: UUID
     weak var state: WebViewState?
     var onURLChange: ((UUID, String) -> Void)?
@@ -27,6 +27,29 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     init(accountID: UUID, state: WebViewState) {
         self.accountID = accountID
         self.state = state
+    }
+
+    /// Blob-download bridge: the page's JS posts {filename, dataUrl} here
+    /// (see downloadBridgeScript). Decode the base64 and save it to
+    /// Documents, the same place attachment downloads go.
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "museDownload",
+              let body = message.body as? [String: Any],
+              let filename = body["filename"] as? String,
+              let dataUrl = body["dataUrl"] as? String,
+              let comma = dataUrl.firstIndex(of: ","),
+              let data = Data(base64Encoded: String(dataUrl[dataUrl.index(after: comma)...])) else {
+            onDownload?("下载失败：拿不到文件内容")
+            return
+        }
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dest = WebViewPool.uniqueURL(in: dir, filename: filename)
+        do {
+            try data.write(to: dest)
+            onDownload?("下载完成，已保存到「文件」App")
+        } catch {
+            onDownload?("下载失败：\(error.localizedDescription)")
+        }
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -73,7 +96,9 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
                   suggestedFilename: String,
                   completionHandler: @escaping @MainActor @Sendable (URL?) -> Void) {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        completionHandler(dir.appendingPathComponent(suggestedFilename))
+        // Same name twice used to fail the download: WKDownload will not
+        // overwrite an existing file. Give it a free name instead.
+        completionHandler(WebViewPool.uniqueURL(in: dir, filename: suggestedFilename))
     }
 
     func downloadDidFinish(_ download: WKDownload) {
@@ -106,6 +131,106 @@ final class WebViewPool: ObservableObject {
     private var webViews: [UUID: WKWebView] = [:]
     private var coordinators: [UUID: PoolCoordinator] = [:]
 
+    // MARK: - Auto-approve (L1/L2)
+
+    /// 0 = off, 1 = current account only, 2 = all accounts (foreground).
+    private var autoApproveLevel = 0
+    private var currentAccountID: UUID?
+    private var approveTimer: Timer?
+
+    /// Called from BrowserView when the level or the current account
+    /// changes. Starts a 1.5s poll while enabled, stops it when off.
+    func setAutoApprove(level: Int, currentAccountID: UUID?) {
+        autoApproveLevel = level
+        self.currentAccountID = currentAccountID
+        approveTimer?.invalidate()
+        approveTimer = nil
+        guard level > 0 else { return }
+        approveTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.runAutoApprove() }
+        }
+    }
+
+    private func runAutoApprove() {
+        guard autoApproveLevel > 0 else { return }
+        let targets: [WKWebView]
+        if autoApproveLevel >= 2 {
+            // L2: every pooled web view, visible or hidden. The app is in
+            // the foreground so hidden views are alive; WebKit may throttle
+            // their timers, but evaluateJavaScript still runs.
+            targets = Array(webViews.values)
+        } else if let id = currentAccountID, let view = webViews[id] {
+            targets = [view]
+        } else {
+            return
+        }
+        for view in targets {
+            view.evaluateJavaScript(Self.approveScript, completionHandler: nil)
+        }
+    }
+
+    /// Click the approve button if one is showing. Priority order:
+    /// 始终允许 > 允许 > 审核 (clicking 审核 opens the review panel, and
+    /// the next poll then finds 允许 inside it). Exact text match only,
+    /// visible and enabled buttons only; 拒绝 / 取消 family is never
+    /// touched, and neither is anything about history records.
+    static let approveScript = """
+    (function(){
+      var order = ['\\u59cb\\u7ec8\\u5141\\u8bb8','Always allow','\\u5141\\u8bb8','Allow','\\u5ba1\\u6838','Review'];
+      var btns = Array.from(document.querySelectorAll('button'));
+      for (var i = 0; i < order.length; i++) {
+        var b = btns.find(function(x){
+          return x.innerText && x.innerText.trim() === order[i] && !x.disabled && x.offsetParent !== null;
+        });
+        if (b) { b.click(); return order[i]; }
+      }
+      return '';
+    })()
+    """
+
+    // MARK: - Blob-download bridge
+
+    /// WKWebView cannot download blob: links at all: an <a download>
+    /// pointing at a blob URL never reaches the download delegate, so the
+    /// page reports "下载失败，请重试". Intercept those clicks in the page,
+    /// read the blob as a data URL and hand it to native code, which saves
+    /// it to Documents. Plain http(s) download links are left alone: they
+    /// still go through the attachment-download path above.
+    static let downloadBridgeScript = """
+    document.addEventListener('click', function(e){
+      var a = e.target && e.target.closest ? e.target.closest('a[href^="blob:"]') : null;
+      if (!a) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var name = a.getAttribute('download') || 'download';
+      fetch(a.href).then(function(r){ return r.blob(); }).then(function(blob){
+        var reader = new FileReader();
+        reader.onloadend = function(){
+          window.webkit.messageHandlers.museDownload.postMessage({filename: name, dataUrl: reader.result});
+        };
+        reader.readAsDataURL(blob);
+      }).catch(function(err){
+        window.webkit.messageHandlers.museDownload.postMessage({filename: name, dataUrl: ''});
+      });
+    }, true);
+    """
+
+    /// A free file name in dir: "a.png", "a (1).png", "a (2).png", …
+    static func uniqueURL(in dir: URL, filename: String) -> URL {
+        let clean = filename.isEmpty ? "download" : filename
+        var dest = dir.appendingPathComponent(clean)
+        guard FileManager.default.fileExists(atPath: dest.path) else { return dest }
+        let ext = (clean as NSString).pathExtension
+        let base = (clean as NSString).deletingPathExtension
+        var i = 1
+        repeat {
+            let name = ext.isEmpty ? "\(base) (\(i))" : "\(base) (\(i)).\(ext)"
+            dest = dir.appendingPathComponent(name)
+            i += 1
+        } while FileManager.default.fileExists(atPath: dest.path)
+        return dest
+    }
+
     /// Get-or-create the web view for this account. Created once, loaded
     /// once (last page, or https://muse.ai/ for a new account), then kept.
     func webView(for account: Account,
@@ -133,6 +258,17 @@ final class WebViewPool: ObservableObject {
         let coordinator = PoolCoordinator(accountID: account.id, state: state)
         coordinator.onURLChange = onURLChange
         coordinator.onDownload = onDownload
+        // Blob-download bridge + auto-approve polling need the coordinator
+        // as the page's message handler / script host. Added before the
+        // web view is created, so it is live from the first page load.
+        let contentController = WKUserContentController()
+        contentController.add(coordinator, name: "museDownload")
+        contentController.addUserScript(WKUserScript(
+            source: Self.downloadBridgeScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        ))
+        configuration.userContentController = contentController
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = coordinator
         webView.uiDelegate = coordinator
@@ -150,46 +286,6 @@ final class WebViewPool: ObservableObject {
         }
         webView.load(URLRequest(url: startURL))
         return webView
-    }
-
-    /// Insert dictation text into the Muse composer of the given account.
-    /// Tries a <textarea> first (React-safe native value setter + input
-    /// event), then a contenteditable composer. Calls back with whether
-    /// anything was inserted; the caller falls back to the clipboard.
-    func insertText(_ text: String, for accountID: UUID, completion: @escaping (Bool) -> Void) {
-        guard let webView = webViews[accountID] else { completion(false); return }
-        guard let jsonText = try? JSONSerialization.data(withJSONObject: [text], options: []),
-              var json = String(data: jsonText, encoding: .utf8) else {
-            completion(false)
-            return
-        }
-        // json is ["..."]; strip the array brackets to get a quoted string.
-        json.removeFirst()
-        json.removeLast()
-        let script = """
-        (function(){
-          var t = \(json);
-          var ta = document.querySelector('textarea');
-          if (ta) {
-            ta.focus();
-            var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-            setter.call(ta, (ta.value ? ta.value + ' ' : '') + t);
-            ta.dispatchEvent(new Event('input', {bubbles: true}));
-            return true;
-          }
-          var ce = document.querySelector('[contenteditable="true"]');
-          if (ce) {
-            ce.focus();
-            document.execCommand('insertText', false, t);
-            ce.dispatchEvent(new Event('input', {bubbles: true}));
-            return true;
-          }
-          return false;
-        })()
-        """
-        webView.evaluateJavaScript(script) { result, _ in
-            completion((result as? Bool) ?? false)
-        }
     }
 
     /// Drop the cached view for an account. The next switch recreates it

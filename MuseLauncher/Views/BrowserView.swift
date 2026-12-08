@@ -138,11 +138,20 @@ struct BrowserView: View {
             NavigationStack {
                 AccountConfigView(accountStore: accountStore, account: target)
             }
+            // Sheets live in their own view-controller hierarchy, so the
+            // .preferredColorScheme on ContentView never reaches them:
+            // toggling the theme left the sheet on the old scheme until
+            // it was dismissed and reopened. Apply it inside the sheet
+            // itself so it follows the toggle in real time.
+            .preferredColorScheme(settings.colorScheme)
+            .glassSheet()
         }
         .sheet(isPresented: $showGlobalSettings) {
             NavigationStack {
                 GlobalSettingsView(settings: settings)
             }
+            .preferredColorScheme(settings.colorScheme)
+            .glassSheet()
         }
         .alert("删除账号", isPresented: $showDeleteConfirm, presenting: accountToDelete) { target in
             Button("删除", role: .destructive) {
@@ -158,14 +167,24 @@ struct BrowserView: View {
                     .font(.footnote)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(.black.opacity(0.75), in: Capsule())
-                    .foregroundStyle(.white)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().stroke(Color.primary.opacity(0.15), lineWidth: 1))
+                    .foregroundStyle(.primary)
                     .padding(.bottom, 20)
                     .transition(.opacity)
             }
         }
         .animation(.easeOut, value: toast)
-        .onAppear { accountStore.refreshAllLoginStatus() }
+        .onAppear {
+            accountStore.refreshAllLoginStatus()
+            webViewPool.setAutoApprove(level: settings.autoApproveLevel, currentAccountID: accountID)
+        }
+        .onChange(of: settings.autoApproveLevel) { _, level in
+            webViewPool.setAutoApprove(level: level, currentAccountID: accountID)
+        }
+        .onChange(of: accountID) { _, id in
+            webViewPool.setAutoApprove(level: settings.autoApproveLevel, currentAccountID: id)
+        }
         .onChange(of: account?.proxy) { _, _ in
             // Proxy changed: drop the cached view so the next render
             // recreates it with the new proxy (WebKit only applies a

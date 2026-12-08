@@ -81,7 +81,7 @@ struct AccountConfigView: View {
                         PhotosPicker(selection: $photoItem, matching: .images) {
                             Label("上传头像图片", systemImage: "photo")
                         }
-                        .buttonStyle(.bordered)
+                        .modifier(GlassButtonCompat())
                         if avatarImageData != nil {
                             Button("恢复文字头像", role: .destructive) {
                                 avatarImageData = nil
@@ -91,9 +91,11 @@ struct AccountConfigView: View {
                     }
                 }
                 .padding(.vertical, 4)
+                .glassListRow()
                 TextField("头像文字：1-2 个字或一个 Emoji", text: $avatarText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled(true)
+                    .glassListRow()
             } header: {
                 Text("头像")
             } footer: {
@@ -102,12 +104,14 @@ struct AccountConfigView: View {
 
             Section("名称") {
                 TextField("账号名称", text: $name)
+                    .glassListRow()
             }
 
             Section("标签") {
                 TextField("用逗号分隔，如：工作，主账号", text: $tagsText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled(true)
+                    .glassListRow()
                 if !tags.isEmpty {
                     HStack {
                         ForEach(tags, id: \.self) { tag in
@@ -118,11 +122,13 @@ struct AccountConfigView: View {
                                 .background(.secondary.opacity(0.15), in: Capsule())
                         }
                     }
+                    .glassListRow()
                 }
             }
 
             Section("代理") {
                 Toggle("启用每账号独立代理", isOn: $proxyEnabled)
+                    .glassListRow()
                 if proxyEnabled {
                     Picker("协议", selection: $proxyScheme) {
                         ForEach(ProxyScheme.allCases, id: \.self) { scheme in
@@ -130,15 +136,20 @@ struct AccountConfigView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .glassListRow()
                     TextField("代理地址，如 127.0.0.1 或 proxy.example.com", text: $proxyHost)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled(true)
+                        .glassListRow()
                     TextField("端口，如 7890", text: $proxyPort)
                         .keyboardType(.numberPad)
+                        .glassListRow()
                     TextField("用户名（可选）", text: $proxyUsername)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled(true)
+                        .glassListRow()
                     SecureField("密码（可选，存钥匙串）", text: $proxyPassword)
+                        .glassListRow()
                     Button(proxyTesting ? "检测中…" : "开始检测") {
                         proxyTesting = true
                         proxyTestResult = nil
@@ -157,22 +168,28 @@ struct AccountConfigView: View {
                         }
                     }
                     .disabled(!proxyConfig.isValid || proxyTesting)
+                    .modifier(GlassButtonCompat())
+                    .glassListRow()
                     if let proxyTestResult {
                         Text(proxyTestResult)
                             .font(.footnote)
                             .foregroundStyle(proxyTestPassed ? .green : .red)
+                            .glassListRow()
                     }
                     Text("只有检测通过才保存，代理只对这个账号生效，改代理后该账号的网页会重建一次。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .glassListRow()
                 }
             }
         }
+        .glassList()
         .navigationTitle("账号设置")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("取消") { dismiss() }
+                    .modifier(GlassButtonCompat())
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
@@ -196,6 +213,7 @@ struct AccountConfigView: View {
                     name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || (proxyEnabled && !proxyTestPassed)
                 )
+                .modifier(GlassButtonCompat())
             }
         }
         .onChange(of: photoItem) { _, item in
