@@ -212,9 +212,12 @@ final class WebViewPool: ObservableObject {
         case .http:
             config = ProxyConfiguration(httpCONNECTProxy: endpoint)
         case .https:
-            config = ProxyConfiguration(httpsProxy: endpoint)
+            // WebKit has no httpsProxy: label. An HTTP CONNECT proxy
+            // tunnels HTTPS traffic too, so https uses the same
+            // httpCONNECTProxy initializer as http.
+            config = ProxyConfiguration(httpCONNECTProxy: endpoint)
         case .socks5:
-            config = ProxyConfiguration(socksProxy: endpoint)
+            config = ProxyConfiguration(socks5Proxy: endpoint)
         }
         if let username = proxy.username, !username.isEmpty,
            let password = KeychainHelper.getProxyPassword(accountID: accountID) {
@@ -254,8 +257,8 @@ final class WebViewPool: ObservableObject {
 struct PooledWebView: UIViewRepresentable {
     @ObservedObject var pool: WebViewPool
     let account: Account
-    var onURLChange: @escaping (UUID, String) -> Void
-    var onDownload: @escaping (String) -> Void
+    var onURLChange: (UUID, String) -> Void
+    var onDownload: (String) -> Void
 
     func makeUIView(context: Context) -> UIView {
         UIView()
