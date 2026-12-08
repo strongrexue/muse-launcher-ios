@@ -48,4 +48,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.muselauncher.ios.app
         PRODUCT_NAME: MuseLauncher
         DISPLAY_NAME: Muse Launcher
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"

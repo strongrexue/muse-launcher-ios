@@ -61,5 +61,9 @@
 	<string>保存 Muse 生成的图片到照片图库。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>语音输入时把说话转成文字发给 Muse（备用方案：网页语音识别在 WKWebView 里不可用时用系统识别）。</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>
