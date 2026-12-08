@@ -8,12 +8,15 @@
 - CI：GitHub Actions（`xcode-27` macOS runner）产出未签名 IPA；本地用轻松签 / Sideloadly / AltStore 以个人 Apple ID 自签安装（7 天有效期，到期重签）
 - UI：采用 iOS 26/27 的 Liquid Glass 系统风格；用 Xcode 27 构建，在 iOS 26/27 上呈玻璃效果，老系统自动退回普通样式
 
-## 功能（MVP）
+## 功能
 
-- 账号增删改名，每个账号固定一个 UUID 数据仓，切换即登录态隔离
-- 内嵌浏览器打开 `https://muse.ai/`，支持前进/后退/刷新/地址栏
+- 左侧玻璃抽屉管账号：左边缘右滑拉出，账号 / 任务两个 tab，搜索按名称或标签过滤，点行切换、左滑删除、长按 / 点箭头进配置；后退 / 前进 / 刷新和地址栏都在抽屉里，启动器自己的顶部和底部栏已去掉，网页全屏
+- 每个账号固定一个 UUID 数据仓，切换即登录态隔离；新账号默认打开 `https://muse.ai/`（登录页），切回已有账号恢复上次页面
+- 账号可改头像（1-2 字 / Emoji / 上传图片）、改名、打标签；登录状态按 `hatch_sess` Cookie 显示绿点
+- 全局设置：外观主题、界面语言、自动审批 L0/L1（L2/L3 在 iOS 后台做不了）、主任务面板（前台版）、任务完成提示音、下载目录；每账号独立代理和 NAS 同步是下一期
+- 输入框：移动端 UA，`+` 菜单有照片图库 / 拍照或录像 / 选取文件，空输入框框尾是麦克风；相机 / 麦克风权限已接管，只放行 muse.ai 域名
 - 下载文件保存到 iOS「文件」App（Documents 目录）
-- 账号数据存于 UserDefaults，不会上传
+- 账号数据存于 UserDefaults，不会上传；UI 用 iOS 26/27 Liquid Glass，老系统自动退回普通样式
 
 ## 手动构建（需要 Mac + Xcode 15+）
 
@@ -46,7 +49,7 @@ open MuseLauncher.xcodeproj
 ## 注意事项
 
 - 本 App 只能管理它自己 WKWebView 里的 muse.ai 登录态，读不到 Safari 的 Cookie；第一次使用每个账号都需要在 App 内登录一次。
-- muse.ai 若把普通 WebView UA 重定向到应用商店，App 里已伪装为桌面 Safari UA；若策略变化需再调整 `WebViewContainer.swift` 中的 `desktopUserAgent`。
+- UA 用 iPhone 移动 Safari（`WebViewContainer.swift` 中的 `mobileUserAgent`），不是桌面 UA：桌面版输入框没有相机和语音按钮，移动版才有。2026-12-08 在 iPhone 12 的 Safari 上实测，移动 UA 不会跳应用商店，`+` 菜单有照片图库 / 拍照或录像 / 选取文件，空输入框框尾是麦克风。相机 / 麦克风权限由 `Info.plist` 的说明 + `requestMediaCapturePermissionFor`（只放行 muse.ai 域名）接管。
 - 这不是官方 App，也不调用非公开接口；所有交互都在 WKWebView 内走官方网页。
 
 ## 目录
@@ -56,11 +59,16 @@ open MuseLauncher.xcodeproj
 project.yml                   xcodegen 工程定义
 MuseLauncher/
   MuseLauncherApp.swift        App 入口
-  Models/Account.swift         账号与数据仓 ID
-  Stores/AccountStore.swift    UserDefaults 持久化
+  Models/Account.swift         账号与数据仓 ID、头像、标签、上次页面
+  Models/AppSettings.swift     全局设置（主题、语言、自动审批、任务板）
+  Stores/AccountStore.swift    UserDefaults 持久化、登录状态
   Views/ContentView.swift      根视图与账号初始化
-  Views/BrowserView.swift      浏览器工具栏、账号切换、删除
-  Views/AccountListView.swift  账号管理列表
-  Views/WebViewContainer.swift WKWebView + 持久化 data store + 下载
-  Info.plist
+  Views/BrowserView.swift      全屏浏览器 + 左侧抽屉
+  Views/AccountDrawerView.swift 左侧玻璃抽屉（账号 / 任务、搜索、导航）
+  Views/AccountConfigView.swift 账号设置（头像、名称、标签）
+  Views/GlobalSettingsView.swift 全局设置
+  Views/AvatarView.swift       头像
+  Views/GlassButtonCompat.swift Liquid Glass 按钮（iOS 26+，老系统退回）
+  Views/WebViewContainer.swift WKWebView + 持久化 data store + 下载 + 相机/麦克风
+  Info.plist                   相机 / 麦克风 / 相册 / 语音识别权限说明
 ```

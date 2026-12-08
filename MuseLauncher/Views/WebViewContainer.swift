@@ -30,7 +30,12 @@ struct WebViewContainer: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
-        webView.customUserAgent = Self.desktopUserAgent
+        // Mobile Safari UA, not desktop: Safari on iPhone shows the mobile
+        // composer (mic button when empty, camera in the + menu). The old
+        // desktop UA served the desktop composer, which has neither.
+        // Verified 2026-12-08: Safari on iPhone 12 shows both, no App Store
+        // redirect, so a real mobile Safari UA is safe here.
+        webView.customUserAgent = Self.mobileUserAgent
 
         context.coordinator.webView = webView
         webView.load(URLRequest(url: startURL))
@@ -66,7 +71,7 @@ struct WebViewContainer: UIViewRepresentable {
         WKWebsiteDataStore.remove(forIdentifier: storeID, completionHandler: completion ?? { _ in })
     }
 
-    private static let desktopUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+    private static let mobileUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         var parent: WebViewContainer
@@ -141,6 +146,27 @@ struct WebViewContainer: UIViewRepresentable {
                       didFailWithError error: Error,
                       resumeData: Data?) {
             parent.onDownload?("下载失败：\(error.localizedDescription)")
+        }
+
+        // MARK: - WKUIDelegate: camera / microphone
+
+        // Without this, WKWebView silently denies getUserMedia, so muse.ai
+        // hides the composer mic button and the camera option, even though
+        // Safari on the same phone shows both. Grant only for muse.ai
+        // origins (muse.ai, auth.muse.ai); everything else is denied.
+        // The system permission prompt itself is gated by the
+        // NSCameraUsageDescription / NSMicrophoneUsageDescription keys
+        // in Info.plist.
+        func webView(_ webView: WKWebView,
+                     requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                     initiatedByFrame frame: WKFrameInfo,
+                     type: WKMediaCaptureType,
+                     decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+            if origin.host == "muse.ai" || origin.host.hasSuffix(".muse.ai") {
+                decisionHandler(.grant)
+            } else {
+                decisionHandler(.deny)
+            }
         }
     }
 }

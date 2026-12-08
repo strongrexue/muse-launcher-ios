@@ -1,0 +1,84 @@
+import Foundation
+import SwiftUI
+
+/// Global settings. Mirrors the Android v1.5.19-pmo1 global settings page
+/// where iOS can honestly do it; iOS-only limits are noted in the UI, not
+/// hidden behind a switch that does nothing.
+///
+/// - Theme / language / download folder: native, works.
+/// - Auto-approve L0/L1: foreground only. L2/L3 (multi-account sync and
+///   full background keep-alive) cannot work on iOS: the system suspends
+///   the app 5-30s after it goes to the background, so they are shown
+///   disabled with that reason.
+/// - Main task panel / task-complete sound: foreground only, same reason.
+/// - Version update: iOS sideloaded IPAs cannot self-install, so this only
+///   checks GitHub Releases and shows the download link.
+enum AppTheme: String, Codable, CaseIterable {
+    case system, light, dark
+    var label: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "日间"
+        case .dark: return "夜间"
+        }
+    }
+}
+
+enum AppLanguage: String, Codable, CaseIterable {
+    case system, zh, en
+    var label: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .zh: return "简体中文"
+        case .en: return "English"
+        }
+    }
+}
+
+@MainActor
+final class AppSettings: ObservableObject {
+    @Published var theme: AppTheme {
+        didSet { save() }
+    }
+    @Published var language: AppLanguage {
+        didSet { save() }
+    }
+    /// 0 = off, 1 = current page only. 2/3 are not offered on iOS.
+    @Published var autoApproveLevel: Int {
+        didSet { save() }
+    }
+    @Published var taskPanelEnabled: Bool {
+        didSet { save() }
+    }
+    @Published var taskCompleteSoundEnabled: Bool {
+        didSet { save() }
+    }
+
+    private let defaults: UserDefaults
+    private let prefix = "MuseLauncher.settings.v1."
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        theme = AppTheme(rawValue: defaults.string(forKey: prefix + "theme") ?? "") ?? .system
+        language = AppLanguage(rawValue: defaults.string(forKey: prefix + "language") ?? "") ?? .system
+        autoApproveLevel = defaults.object(forKey: prefix + "autoApprove") as? Int ?? 0
+        taskPanelEnabled = defaults.object(forKey: prefix + "taskPanel") as? Bool ?? false
+        taskCompleteSoundEnabled = defaults.object(forKey: prefix + "taskSound") as? Bool ?? false
+    }
+
+    private func save() {
+        defaults.set(theme.rawValue, forKey: prefix + "theme")
+        defaults.set(language.rawValue, forKey: prefix + "language")
+        defaults.set(autoApproveLevel, forKey: prefix + "autoApprove")
+        defaults.set(taskPanelEnabled, forKey: prefix + "taskPanel")
+        defaults.set(taskCompleteSoundEnabled, forKey: prefix + "taskSound")
+    }
+
+    var colorScheme: ColorScheme? {
+        switch theme {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}

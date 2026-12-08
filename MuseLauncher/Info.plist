@@ -3,7 +3,12 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<string>zh-Hans</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Muse Launcher</string>
 	<key>CFBundleExecutable</key>
@@ -46,5 +51,15 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<false/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>拍照或录像后发给 Muse，作为对话的附件。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>语音输入 / 语音通话时使用麦克风。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>从照片图库选择图片发给 Muse。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>保存 Muse 生成的图片到照片图库。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>语音输入时把说话转成文字发给 Muse（备用方案：网页语音识别在 WKWebView 里不可用时用系统识别）。</string>
 </dict>
 </plist>

@@ -1,0 +1,7 @@
+/* Chinese localization. The app's own strings are hardcoded in Chinese
+   in SwiftUI; this file exists so iOS knows the app supports zh-Hans.
+   Without it, system pickers (the WKWebView + menu: Photo Library /
+   Take Photo or Video / Choose Files) fall back to English even when
+   the phone's language is Chinese. */
+"Accounts" = "账号";
+"Settings" = "设置";
