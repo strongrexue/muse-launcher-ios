@@ -216,13 +216,17 @@ final class QuotaStore: ObservableObject {
             var raw: Any?
         }
         let box = ResultBox()
+        // Capture the script outside the concurrent child tasks: reading
+        // the static from a @Sendable closure and sending it to the
+        // MainActor is flagged as a data race by Swift 6 region isolation.
+        let script = UsageQuotaProbe.stepScript
         let completed = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
                 // evaluateJavaScript is MainActor-isolated, so this await
                 // hops to the MainActor by itself; wrapping it in
                 // MainActor.run does not compile because the body is async.
                 do {
-                    box.raw = try await view.evaluateJavaScript(UsageQuotaProbe.stepScript)
+                    box.raw = try await view.evaluateJavaScript(script)
                 } catch {
                     box.raw = nil
                 }
