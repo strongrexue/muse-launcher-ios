@@ -324,46 +324,61 @@ final class WebViewPool: ObservableObject {
         return config
     }
 
+    /// Answers the proxy 407 challenge with the typed username/password.
+    /// iOS has no username/password keys for connectionProxyDictionary,
+    /// so credentials go through the delegate instead of the dictionary.
+    private final class ProxyAuthDelegate: NSObject, URLSessionDelegate {
+        let username: String
+        let password: String
+        init(username: String, password: String) {
+            self.username = username
+            self.password = password
+        }
+        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodHTTPProxy {
+                completionHandler(.useCredential, URLCredential(user: username, password: password, persistence: .forSession))
+            } else {
+                completionHandler(.performDefaultHandling, nil)
+            }
+        }
+    }
+
     /// Health check: fetch ipinfo.io/json through the given proxy and
     /// return "IP · 国家" on success. Only save a proxy after this passes.
     /// NOTE (2026-12-09): 之前用 URLSession + ProxyConfiguration（Network 框架）
     /// 测域名代理时，域名能解析、代理本身通（外面测 407 可达），检测却直接报
     /// "错误的 URL"（-1000），HTTP/HTTPS 都一样。改走经典的
-    /// connectionProxyDictionary：主机名/端口/账号密码都按字符串传，是
-    /// URLSession 用了多年的老路，域名代理没问题。
+    /// connectionProxyDictionary。iOS 上只有 HTTP 三个键可用：
+    /// kCFNetworkProxiesHTTPS*、kCFNetworkProxiesSOCKS* 在 iOS 上不可用，
+    /// 用户名/密码常量在 iOS 上也不存在——HTTP 代理用 CONNECT 隧道 HTTPS，
+    /// 所以只填 HTTP 一组就够；账号密码走 URLSessionDelegate 回 407 挑战。
+    /// SOCKS 仍走原来的 ProxyConfiguration（Network 框架支持 socksv5）。
     /// 网页本身走的 WKWebsiteDataStore.proxyConfigurations 不动，那是 WebKit 的原生路子。
     static func testProxy(_ proxy: ProxyConfig, accountID: UUID, password: String?) async -> Result<String, Error> {
         let sessionConfig = URLSessionConfiguration.ephemeral
         sessionConfig.timeoutIntervalForRequest = 10
         let username = proxy.username.flatMap { $0.isEmpty ? nil : $0 }
         let pwd = password.flatMap { $0.isEmpty ? nil : $0 }
-        var dict: [AnyHashable: Any] = [:]
         switch proxy.scheme {
         case .http, .https:
-            // HTTP CONNECT 代理同时隧道 HTTP 和 HTTPS，两种都填同一个地址。
-            dict[kCFNetworkProxiesHTTPEnable] = true
-            dict[kCFNetworkProxiesHTTPProxy] = proxy.host
-            dict[kCFNetworkProxiesHTTPPort] = proxy.port
-            dict[kCFNetworkProxiesHTTPSEnable] = true
-            dict[kCFNetworkProxiesHTTPSProxy] = proxy.host
-            dict[kCFNetworkProxiesHTTPSPort] = proxy.port
-            if let username, let pwd {
-                dict[kCFNetworkProxiesHTTPProxyUsername] = username
-                dict[kCFNetworkProxiesHTTPProxyPassword] = pwd
-                dict[kCFNetworkProxiesHTTPSProxyUsername] = username
-                dict[kCFNetworkProxiesHTTPSProxyPassword] = pwd
-            }
+            sessionConfig.connectionProxyDictionary = [
+                kCFNetworkProxiesHTTPEnable: true,
+                kCFNetworkProxiesHTTPProxy: proxy.host,
+                kCFNetworkProxiesHTTPPort: proxy.port,
+            ]
         case .socks5:
-            dict[kCFNetworkProxiesSOCKSEnable] = true
-            dict[kCFNetworkProxiesSOCKSProxy] = proxy.host
-            dict[kCFNetworkProxiesSOCKSPort] = proxy.port
-            if let username, let pwd {
-                dict[kCFNetworkProxiesSOCKSUser] = username
-                dict[kCFNetworkProxiesSOCKSPassword] = pwd
+            if let config = proxyConfiguration(for: proxy, accountID: accountID) {
+                if let username, let pwd {
+                    config.applyCredential(username: username, password: pwd)
+                }
+                sessionConfig.proxyConfigurations = [config]
             }
         }
-        sessionConfig.connectionProxyDictionary = dict
-        let session = URLSession(configuration: sessionConfig)
+        var delegate: ProxyAuthDelegate?
+        if let username, let pwd {
+            delegate = ProxyAuthDelegate(username: username, password: pwd)
+        }
+        let session = URLSession(configuration: sessionConfig, delegate: delegate, delegateQueue: nil)
         do {
             let (data, _) = try await session.data(from: URL(string: "https://ipinfo.io/json")!)
             struct Info: Decodable { var ip: String; var country: String?; var city: String? }
