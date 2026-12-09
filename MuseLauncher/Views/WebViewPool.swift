@@ -325,17 +325,43 @@ final class WebViewPool: ObservableObject {
 
     /// Health check: fetch ipinfo.io/json through the given proxy and
     /// return "IP · 国家" on success. Only save a proxy after this passes.
+    /// NOTE (2026-12-09): 之前用 URLSession + ProxyConfiguration（Network 框架）
+    /// 测域名代理时，域名能解析、代理本身通（外面测 407 可达），检测却直接报
+    /// "错误的 URL"（-1000），HTTP/HTTPS 都一样。改走经典的
+    /// connectionProxyDictionary：主机名/端口/账号密码都按字符串传，是
+    /// URLSession 用了多年的老路，域名代理没问题。
+    /// 网页本身走的 WKWebsiteDataStore.proxyConfigurations 不动，那是 WebKit 的原生路子。
     static func testProxy(_ proxy: ProxyConfig, accountID: UUID, password: String?) async -> Result<String, Error> {
         let sessionConfig = URLSessionConfiguration.ephemeral
         sessionConfig.timeoutIntervalForRequest = 10
-        if let config = proxyConfiguration(for: proxy, accountID: accountID) {
-            // If the password was just typed (not yet saved), use it directly.
-            if let username = proxy.username, !username.isEmpty, let password,
-               !password.isEmpty {
-                config.applyCredential(username: username, password: password)
+        let username = proxy.username.flatMap { $0.isEmpty ? nil : $0 }
+        let pwd = password.flatMap { $0.isEmpty ? nil : $0 }
+        var dict: [AnyHashable: Any] = [:]
+        switch proxy.scheme {
+        case .http, .https:
+            // HTTP CONNECT 代理同时隧道 HTTP 和 HTTPS，两种都填同一个地址。
+            dict[kCFNetworkProxiesHTTPEnable] = true
+            dict[kCFNetworkProxiesHTTPProxy] = proxy.host
+            dict[kCFNetworkProxiesHTTPPort] = proxy.port
+            dict[kCFNetworkProxiesHTTPSEnable] = true
+            dict[kCFNetworkProxiesHTTPSProxy] = proxy.host
+            dict[kCFNetworkProxiesHTTPSPort] = proxy.port
+            if let username, let pwd {
+                dict[kCFNetworkProxiesHTTPProxyUsername] = username
+                dict[kCFNetworkProxiesHTTPProxyPassword] = pwd
+                dict[kCFNetworkProxiesHTTPSProxyUsername] = username
+                dict[kCFNetworkProxiesHTTPSProxyPassword] = pwd
             }
-            sessionConfig.proxyConfigurations = [config]
+        case .socks5:
+            dict[kCFNetworkProxiesSOCKSEnable] = true
+            dict[kCFNetworkProxiesSOCKSProxy] = proxy.host
+            dict[kCFNetworkProxiesSOCKSPort] = proxy.port
+            if let username, let pwd {
+                dict[kCFNetworkProxiesSOCKSProxyUsername] = username
+                dict[kCFNetworkProxiesSOCKSProxyPassword] = pwd
+            }
         }
+        sessionConfig.connectionProxyDictionary = dict
         let session = URLSession(configuration: sessionConfig)
         do {
             let (data, _) = try await session.data(from: URL(string: "https://ipinfo.io/json")!)

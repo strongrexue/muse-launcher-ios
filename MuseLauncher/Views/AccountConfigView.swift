@@ -162,7 +162,8 @@ struct AccountConfigView: View {
                                 proxyTestResult = "检测通过，出口 IP：\(info)"
                                 proxyTestPassed = true
                             case .failure(let error):
-                                proxyTestResult = "检测失败：\(error.localizedDescription)"
+                                let code = (error as NSError).code
+                                proxyTestResult = "检测失败：\(error.localizedDescription) (\(code))"
                                 proxyTestPassed = false
                             }
                         }
