@@ -97,7 +97,9 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         // -999 是取消（重定向 / 换账号时常见），不是失败。
         guard (error as NSError).code != NSURLErrorCancelled else { return }
         // 只报主框失败。拿不到待验 URL 时，只有从没加载出过内容才报。
-        let failingURL = (error as NSError).userInfo[NSURLErrorFailingURLKey] as? URL
+        // 注：NSURLErrorFailingURLKey 这个常量在 Xcode 27 / Swift 6 里
+        // 不进 Swift 作用域，直接用它的字符串值当 key（等价）。
+        let failingURL = (error as NSError).userInfo["NSURLErrorFailingURLKey"] as? URL
         let isMainFrame: Bool
         if let pending = pendingMainFrameURL, let failing = failingURL {
             isMainFrame = pending == failing
