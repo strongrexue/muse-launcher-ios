@@ -123,7 +123,7 @@ final class QuotaStore: ObservableObject {
             group.addTask { await waiter.waitForLoad() }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
-                waiter.cancel()
+                await MainActor.run { waiter.cancel() }
                 return false
             }
             let result = await group.next() ?? false

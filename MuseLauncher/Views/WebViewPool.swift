@@ -342,7 +342,7 @@ final class WebViewPool: ObservableObject {
     /// handoff). Returns true when the page reported the composer was set.
     func injectComposer(text: String, into accountID: UUID) async -> Bool {
         guard let webView = webViews[accountID] else { return false }
-        let script = TaskProbe.buildInjectComposerJs(text)
+        let script = TaskProbe.buildInjectComposerJs(text: text)
         let result = try? await webView.evaluateJavaScript(script)
         return TaskProbe.parseInjectResult(result)
     }

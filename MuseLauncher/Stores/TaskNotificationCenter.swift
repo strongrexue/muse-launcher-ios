@@ -177,7 +177,8 @@ final class TaskNotificationCenter: NSObject, ObservableObject, UNUserNotificati
     func clearPending(for accountID: UUID) {
         SystemNotificationHelper.cancelPending(accountID: accountID)
         pendingShownAccounts.remove(accountID)
-        pendingNotifiedKeys.removeAll { $0.hasPrefix(accountID.uuidString + "|") }
+        // Set/Dictionary have no removeAll(where:); filter-reassign instead.
+        pendingNotifiedKeys = Set(pendingNotifiedKeys.filter { !$0.hasPrefix(accountID.uuidString + "|") })
     }
 
     /// The user is looking at the account now: cancel its pending
@@ -187,7 +188,7 @@ final class TaskNotificationCenter: NSObject, ObservableObject, UNUserNotificati
         if pendingShownAccounts.remove(accountID) != nil {
             SystemNotificationHelper.cancelPending(accountID: accountID)
         }
-        pendingNotifiedKeys.removeAll { $0.hasPrefix(accountID.uuidString + "|") }
+        pendingNotifiedKeys = Set(pendingNotifiedKeys.filter { !$0.hasPrefix(accountID.uuidString + "|") })
     }
 
     /// Cancel every notification this feature can have posted (used when
@@ -202,9 +203,9 @@ final class TaskNotificationCenter: NSObject, ObservableObject, UNUserNotificati
     func cancelForAccount(_ accountID: UUID) {
         SystemNotificationHelper.cancelForAccount(accountID: accountID)
         pendingShownAccounts.remove(accountID)
-        pendingNotifiedKeys.removeAll { $0.hasPrefix(accountID.uuidString + "|") }
-        lastCompletionNotificationAt.removeAll { $0.key.hasPrefix(accountID.uuidString + "|") }
-        lastCompletionSoundAt.removeAll { $0.key.hasPrefix(accountID.uuidString + "|") }
+        pendingNotifiedKeys = Set(pendingNotifiedKeys.filter { !$0.hasPrefix(accountID.uuidString + "|") })
+        lastCompletionNotificationAt = lastCompletionNotificationAt.filter { !$0.key.hasPrefix(accountID.uuidString + "|") }
+        lastCompletionSoundAt = lastCompletionSoundAt.filter { !$0.key.hasPrefix(accountID.uuidString + "|") }
     }
 
     // MARK: - Test notification
@@ -237,7 +238,9 @@ final class TaskNotificationCenter: NSObject, ObservableObject, UNUserNotificati
     /// Show the banner (and sound) even while the app is in the foreground.
     /// iOS suppresses foreground banners by default, and our notifications
     /// are foreground-only, so without this the user would never see them.
-    func userNotificationCenter(
+    /// nonisolated: the delegate is called from a nonisolated context and
+    /// the parameter types are non-Sendable; this body touches no state.
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
@@ -246,13 +249,18 @@ final class TaskNotificationCenter: NSObject, ObservableObject, UNUserNotificati
 
     /// Tapping a notification opens the app on that account. A test
     /// notification (no account) just opens the app.
-    func userNotificationCenter(
+    /// nonisolated for the same reason as willPresent: only Sendable
+    /// values (the account id string) are extracted here, then the
+    /// account-store work hops to the MainActor.
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
         guard let idString = response.notification.request.content.userInfo["accountID"] as? String,
-              let id = UUID(uuidString: idString),
-              accountStore.accounts.contains(where: { $0.id == id }) else { return }
-        accountStore.lastOpenedAccountID = id
+              let id = UUID(uuidString: idString) else { return }
+        await MainActor.run {
+            guard accountStore.accounts.contains(where: { $0.id == id }) else { return }
+            accountStore.lastOpenedAccountID = id
+        }
     }
 }
