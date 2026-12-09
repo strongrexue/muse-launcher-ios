@@ -16,6 +16,10 @@ final class WebViewState: ObservableObject {
     @Published var canGoBack = false
     @Published var canGoForward = false
     @Published var currentURLString = ""
+    /// 主框加载失败时的可读错误（nil = 正常）。子框（iframe）失败不进这里。
+    @Published var loadError: String?
+    /// loadError 属于哪个账号（state 是各账号共用的，换账号后不串台）。
+    @Published var loadErrorAccountID: UUID?
 }
 
 final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
@@ -24,6 +28,8 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     var onURLChange: ((UUID, String) -> Void)?
     var onDownload: ((String) -> Void)?
     weak var webView: WKWebView?
+    /// 最近一次主框导航的 URL：用来在失败时区分主框和子框（iframe）。
+    var pendingMainFrameURL: URL?
 
     init(accountID: UUID, state: WebViewState) {
         self.accountID = accountID
@@ -55,6 +61,7 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         state?.isLoading = true
+        clearLoadError()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -64,14 +71,54 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         let url = webView.url?.absoluteString ?? ""
         state?.currentURLString = url
         if !url.isEmpty { onURLChange?(accountID, url) }
+        clearLoadError()
+    }
+
+    /// 记录主框导航，供失败时区分主框 / 子框。子框（iframe、广告）失败
+    /// 不报，避免页面明明能看却弹错。
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.targetFrame?.isMainFrame == true {
+            pendingMainFrameURL = navigationAction.request.url
+        }
+        decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         state?.isLoading = false
+        // 已提交的导航中途失败：只有从没加载出过内容（白屏）才报，
+        // 已有页面时不打扰。
+        guard (error as NSError).code != NSURLErrorCancelled,
+              webView.url == nil else { return }
+        reportLoadError(error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         state?.isLoading = false
+        // -999 是取消（重定向 / 换账号时常见），不是失败。
+        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        // 只报主框失败。拿不到待验 URL 时，只有从没加载出过内容才报。
+        let failingURL = (error as NSError).userInfo[NSURLErrorFailingURLKey] as? URL
+        let isMainFrame: Bool
+        if let pending = pendingMainFrameURL, let failing = failingURL {
+            isMainFrame = pending == failing
+        } else {
+            isMainFrame = webView.url == nil
+        }
+        guard isMainFrame else { return }
+        reportLoadError(error)
+    }
+
+    /// 主框加载失败：记到共享 state 上，BrowserView 弹错误卡片，
+    /// 不再静默白屏。
+    private func reportLoadError(_ error: Error) {
+        state?.loadError = "页面加载失败：\(error.localizedDescription)"
+        state?.loadErrorAccountID = accountID
+    }
+
+    private func clearLoadError() {
+        guard state?.loadErrorAccountID == accountID else { return }
+        state?.loadError = nil
+        state?.loadErrorAccountID = nil
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
@@ -131,6 +178,58 @@ final class WebViewPool: ObservableObject {
     let state = WebViewState()
     private var webViews: [UUID: WKWebView] = [:]
     private var coordinators: [UUID: PoolCoordinator] = [:]
+
+    // MARK: - VPN 感知（只用于报错提示，不改路由）
+
+    /// 当前是否有 VPN（Shadowrocket 这类）在工作。NWPathMonitor 监听：
+    /// VPN 隧道在 iOS 上表现为 utun 接口（类型 .other）。只用来在加载
+    /// 失败时提示可能是 VPN 与代理冲突，不做自动绕过——VPN 开着时账号
+    /// 仍要走自己的代理，否则 3 个号就全挤到 VPN 的一个节点上了。
+    @Published var isVPNActive = false
+    /// 手动点过「不用代理打开」的账号（本会话内有效，改代理后清除）。
+    private var proxyBypassedAccounts: Set<UUID> = []
+    private var pathMonitor: NWPathMonitor?
+
+    init() {
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self] path in
+            let active = path.availableInterfaces.contains {
+                $0.type == .other || $0.name.hasPrefix("utun")
+            }
+            Task { @MainActor [weak self] in
+                guard let self, active != self.isVPNActive else { return }
+                self.isVPNActive = active
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "MuseLauncher.vpn-monitor"))
+    }
+
+    /// 错误卡片里的「重试」：清掉错误，重载当前 WebView。
+    func reload(for accountID: UUID) {
+        clearLoadError(for: accountID)
+        webViews[accountID]?.reload()
+    }
+
+    /// 错误卡片里的「不用代理打开」：本会话内该账号跳过代理，
+    /// 重建 WebView 直连（走系统网络，也就是走 Shadowrocket 的节点）。
+    func bypassProxy(for accountID: UUID) {
+        proxyBypassedAccounts.insert(accountID)
+        clearLoadError(for: accountID)
+        remove(for: accountID)
+    }
+
+    /// 换代理后手动绕过失效：新代理值得再试一次。
+    func clearProxyBypass(for accountID: UUID) {
+        proxyBypassedAccounts.remove(accountID)
+    }
+
+    func clearLoadError(for accountID: UUID) {
+        if state.loadErrorAccountID == accountID {
+            state.loadError = nil
+            state.loadErrorAccountID = nil
+        }
+    }
 
     // MARK: - Auto-approve (L1/L2)
 
@@ -247,7 +346,12 @@ final class WebViewPool: ObservableObject {
         // web view is created. WebKit only applies it to content processes
         // created after the write, so changing a proxy recreates the view
         // (see remove(for:)), it never hot-swaps mid-page.
-        if let proxy = account.proxy, proxy.isValid,
+        // 代理是否生效：手动「不用代理打开」优先跳过。VPN 开着也不自动
+        // 跳过——VPN 开着时账号仍要走自己的代理，否则 3 个号就全挤到
+        // VPN 的一个节点上了。VPN 与代理的冲突靠 Shadowrocket 里把
+        // 代理域名设为直连来解（见错误卡片提示）。
+        let proxyBypassed = proxyBypassedAccounts.contains(account.id)
+        if !proxyBypassed, let proxy = account.proxy, proxy.isValid,
            let config = WebViewPool.proxyConfiguration(for: proxy, accountID: account.id) {
             store.proxyConfigurations = [config]
         }

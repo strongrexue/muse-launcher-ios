@@ -23,6 +23,16 @@ struct BrowserView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var webViewPool: WebViewPool
     let accountID: UUID
+    /// 池子的共享加载状态（加载失败时弹错误卡片要直接监听它）。
+    @ObservedObject private var poolState: WebViewState
+
+    init(accountStore: AccountStore, settings: AppSettings, webViewPool: WebViewPool, accountID: UUID) {
+        self.accountStore = accountStore
+        self.settings = settings
+        self.webViewPool = webViewPool
+        self.accountID = accountID
+        self._poolState = ObservedObject(wrappedValue: webViewPool.state)
+    }
 
     @State private var showDrawer = false
     @State private var toast: String?
@@ -51,6 +61,47 @@ struct BrowserView: View {
                         onDownload: { message in showToast(message) }
                     )
                     // No .ignoresSafeArea() here: top safe area is respected.
+
+                    // 主框加载失败时的错误卡片（以前是静默白屏）。在抽屉
+                    // 下面，抽屉照常能打开切账号。
+                    if let loadError = poolState.loadError,
+                       poolState.loadErrorAccountID == accountID {
+                        Color.black.opacity(0.35).ignoresSafeArea()
+                        VStack(spacing: 14) {
+                            Image(systemName: "wifi.exclamationmark")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                            Text(loadError)
+                                .font(.subheadline)
+                                .multilineTextAlignment(.center)
+                            if webViewPool.isVPNActive {
+                                Text("当前 VPN 已开启：如果账号配了家里代理，可能是 VPN 出口连不上代理地址。")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            Button("重试") {
+                                webViewPool.reload(for: accountID)
+                            }
+                            .modifier(GlassButtonCompat())
+                            if account.proxy != nil {
+                                Button("不用代理打开") {
+                                    webViewPool.bypassProxy(for: accountID)
+                                }
+                                .modifier(GlassButtonCompat())
+                            }
+                            if webViewPool.isVPNActive {
+                                Text("也可以在 Shadowrocket 里加一条直连规则（代理域名 v2.456090.com 走直连），VPN 开着也能走账号自己的代理。")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .padding(24)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                        .padding(.horizontal, 32)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
 
                     // No floating native buttons any more. The + menu Take
                     // Photo works now that the privacy keys reach the built
@@ -189,6 +240,8 @@ struct BrowserView: View {
             // Proxy changed: drop the cached view so the next render
             // recreates it with the new proxy (WebKit only applies a
             // proxy to content processes created after the write).
+            // 之前手动点的「不用代理打开」也失效，新代理值得再试一次。
+            webViewPool.clearProxyBypass(for: accountID)
             webViewPool.remove(for: accountID)
         }
     }
