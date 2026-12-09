@@ -2,6 +2,16 @@ import Foundation
 import SwiftUI
 import WebKit
 
+/// One failed quota probe attempt, shown in the drawer row. `detail` is
+/// a short diagnostic (last probe state, or a page-text excerpt capped
+/// at ~120 chars) — never the full page text.
+struct QuotaFailure {
+    /// Short classified reason, e.g. "页面加载超时", "探针超时（no-menu-entry）".
+    var reason: String
+    var detail: String?
+    var failedAt: Date
+}
+
 /// Per-account quota state: snapshots, refresh throttling, the hidden probe
 /// web views, and the Best Quota pick. @MainActor: WKWebView is main-thread
 /// only, and the drawer reads `snapshots` directly.
@@ -26,6 +36,26 @@ final class QuotaStore: ObservableObject {
     private var refreshTimer: Timer?
     private var activeProbes: [UUID: WKWebView] = [:]
     private var sweepRunning = false
+
+    /// Last failed probe attempt per account, surfaced in the drawer so
+    /// the user sees a reason (and a retry) instead of an endless
+    /// "同步额度中…". A failure never clears an old snapshot.
+    @Published private(set) var failures: [UUID: QuotaFailure] = [:]
+
+    /// Offscreen host for the probe web views, inserted into the
+    /// BrowserView hierarchy. A WKWebView that was never in a window has
+    /// no layout viewport: the probe's isVisible() check then fails for
+    /// every element, so it can never find the menu or the dialog and
+    /// stalls until its 45s deadline on every attempt (this is why the
+    /// drawer showed "同步额度中…" forever). The host is owned by the
+    /// SwiftUI hierarchy; the store only keeps a weak reference.
+    private weak var probeHostView: UIView?
+
+    /// Called by the BrowserView's ProbeHostView when its UIView is
+    /// created (and again if the hierarchy is rebuilt).
+    func setProbeHostView(_ view: UIView?) {
+        probeHostView = view
+    }
 
     init(accountStore: AccountStore, webViewPool: WebViewPool) {
         self.accountStore = accountStore
@@ -54,6 +84,14 @@ final class QuotaStore: ObservableObject {
         }
     }
 
+    /// Manual retry from the drawer: bypasses the 3-minute failure
+    /// throttle and runs the probe immediately. The failure entry is
+    /// cleared first so the row shows "同步额度中…" while it runs.
+    func retryUsage(for account: Account) {
+        failures.removeValue(forKey: account.id)
+        Task { await refreshUsage(for: account, force: true) }
+    }
+
     private func runSweep() async {
         let now = Date()
         let currentID = accountStore.lastOpenedAccountID
@@ -67,9 +105,9 @@ final class QuotaStore: ObservableObject {
         }
     }
 
-    private func refreshUsage(for account: Account) async {
+    private func refreshUsage(for account: Account, force: Bool = false) async {
         let now = Date()
-        guard cache.shouldRefresh(account.id, now: now) else { return }
+        guard force || cache.shouldRefresh(account.id, now: now) else { return }
         // One probe per account at a time.
         guard activeProbes[account.id] == nil else { return }
 
@@ -83,39 +121,75 @@ final class QuotaStore: ObservableObject {
         }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
-        let probeView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), configuration: configuration)
+        // Offscreen but in a live window (see probeHostView): a probe web
+        // view that was never in a window has no layout viewport, so the
+        // probe's isVisible() fails for every element and it stalls.
+        let probeView = WKWebView(frame: CGRect(x: -2000, y: -2000, width: 1024, height: 768), configuration: configuration)
         probeView.customUserAgent = WebViewContainer.mobileUserAgent
         let waiter = ProbeLoadWaiter()
         probeView.navigationDelegate = waiter
         activeProbes[account.id] = probeView
-        defer { activeProbes.removeValue(forKey: account.id) }
+        probeHostView?.addSubview(probeView)
+        defer {
+            probeView.removeFromSuperview()
+            activeProbes.removeValue(forKey: account.id)
+        }
 
         probeView.load(URLRequest(url: URL(string: "https://muse.ai/")!))
         let loaded = await waitForLoad(waiter, timeoutSeconds: 30)
         guard loaded else {
             cache.recordFailure(account.id, now: Date())
+            if let error = waiter.lastError {
+                failures[account.id] = QuotaFailure(
+                    reason: "页面加载失败",
+                    detail: String(error.localizedDescription.prefix(80)),
+                    failedAt: Date())
+            } else {
+                failures[account.id] = QuotaFailure(reason: "页面加载超时（30秒）", detail: nil, failedAt: Date())
+            }
             return
         }
         let deadline = Date().addingTimeInterval(TimeInterval(UsageQuotaProbe.maxWaitMs) / 1000)
+        var lastState: String?
+        var lastDetail: String?
         while Date() < deadline {
-            let raw: Any?
-            do {
-                raw = try await probeView.evaluateJavaScript(UsageQuotaProbe.stepScript)
-            } catch {
-                raw = nil
-            }
-            if let step = UsageQuotaProbe.tryParseStepResult(raw), step.state == .ready, let text = step.text {
-                if let snapshot = UsageQuota.tryParsePageText(text, fetchedAt: Date()) {
-                    cache.recordSuccess(account.id, snapshot: snapshot)
-                    snapshots[account.id] = snapshot
-                } else {
-                    cache.recordFailure(account.id, now: Date())
-                }
+            let stepResult = await evaluateStep(probeView)
+            guard stepResult.completed else {
+                cache.recordFailure(account.id, now: Date())
+                failures[account.id] = QuotaFailure(
+                    reason: "探针无响应",
+                    detail: lastProbeDetail(state: lastState, detail: lastDetail),
+                    failedAt: Date())
                 return
+            }
+            if let step = UsageQuotaProbe.tryParseStepResult(stepResult.raw) {
+                lastState = step.stateLabel
+                lastDetail = step.detail
+                if step.state == .ready, let text = step.text {
+                    if let snapshot = UsageQuota.tryParsePageText(text, fetchedAt: Date()) {
+                        cache.recordSuccess(account.id, snapshot: snapshot)
+                        snapshots[account.id] = snapshot
+                        failures.removeValue(forKey: account.id)
+                    } else {
+                        cache.recordFailure(account.id, now: Date())
+                        failures[account.id] = QuotaFailure(
+                            reason: "页面未识别",
+                            detail: "页面 \(text.count) 字，摘录：\(pageExcerpt(text))",
+                            failedAt: Date())
+                    }
+                    return
+                }
+            } else {
+                lastState = "unknown"
+                lastDetail = "script-result-invalid"
             }
             try? await Task.sleep(nanoseconds: UInt64(UsageQuotaProbe.pollIntervalMs) * 1_000_000)
         }
         cache.recordFailure(account.id, now: Date())
+        failures[account.id] = QuotaFailure(
+            reason: "探针超时",
+            detail: lastProbeDetail(state: lastState, detail: lastDetail),
+            failedAt: Date())
     }
 
     private func waitForLoad(_ waiter: ProbeLoadWaiter, timeoutSeconds: TimeInterval) async -> Bool {
@@ -132,12 +206,63 @@ final class QuotaStore: ObservableObject {
         }
     }
 
+    /// One probe step with a hard timeout. Mirrors waitForLoad: a
+    /// suspended content process can leave evaluateJavaScript hanging
+    /// forever, which used to wedge the whole sweep (sweepRunning never
+    /// cleared, every later refresh dropped). Returns completed=false on
+    /// timeout; the raw value is only meaningful when completed is true.
+    private func evaluateStep(_ view: WKWebView, timeoutSeconds: TimeInterval = 10) async -> (completed: Bool, raw: Any?) {
+        final class ResultBox: @unchecked Sendable {
+            var raw: Any?
+        }
+        let box = ResultBox()
+        let completed = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await MainActor.run {
+                    do {
+                        box.raw = try await view.evaluateJavaScript(UsageQuotaProbe.stepScript)
+                    } catch {
+                        box.raw = nil
+                    }
+                }
+                return true
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        return (completed, box.raw)
+    }
+
+    /// The most informative probe diagnostic: the step's own detail
+    /// (e.g. "no-menu-entry") first, else the last state name.
+    private func lastProbeDetail(state: String?, detail: String?) -> String {
+        if let detail, !detail.isEmpty { return detail }
+        if let state { return "最后一步：\(state)" }
+        return "未开始"
+    }
+
+    /// Short excerpt of page text for failure diagnostics: whitespace
+    /// collapsed, capped at ~120 chars. Never the full page text.
+    private func pageExcerpt(_ text: String) -> String {
+        let collapsed = text
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return String(collapsed.prefix(120))
+    }
+
     /// Drop an account's quota state (account deleted). Cancels nothing in
     /// flight — a probe for a deleted account just records into a cache
     /// entry that is removed here, and its snapshot is gone too.
     func remove(_ accountID: UUID) {
         cache.remove(accountID)
         snapshots.removeValue(forKey: accountID)
+        failures.removeValue(forKey: accountID)
     }
 
     // MARK: - Best Quota
@@ -186,6 +311,8 @@ final class QuotaStore: ObservableObject {
 /// auth, network) fails fast instead of burning the whole 45s step budget.
 private final class ProbeLoadWaiter: NSObject, WKNavigationDelegate {
     private var continuation: CheckedContinuation<Bool, Never>?
+    /// The navigation error when the load failed (nil on timeout).
+    var lastError: Error?
 
     func waitForLoad() async -> Bool {
         await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
@@ -204,10 +331,12 @@ private final class ProbeLoadWaiter: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        lastError = error
         resume(false)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        lastError = error
         resume(false)
     }
 

@@ -13,7 +13,7 @@ import Foundation
 /// pointer/mouse event sequence because Radix menus may ignore a bare
 /// element.click(). Nothing here touches the user's visible page.
 enum UsageQuotaProbe {
-    static let scriptVersion = "1.3-launcher"
+    static let scriptVersion = "1.4-launcher"
     static let pollIntervalMs = 800
     static let maxWaitMs = 45_000
 
@@ -25,6 +25,9 @@ enum UsageQuotaProbe {
         var state: State
         var text: String?
         var detail: String?
+        /// The probe's own state string ("ready", "clicked-menu", ...),
+        /// kept for failure diagnostics.
+        var stateLabel: String
     }
 
     static let stepScript: String = #"""
@@ -182,6 +185,14 @@ enum UsageQuotaProbe {
   if (sawDialog) return result('waiting', null,
     'dialog-no-usage-content ' + (probe.dialogFlags || 'len=0'));
 
+  // Settings 也有可能以整页打开而不是对话框：这时页面正文里就有 Usage
+  // 区。只当正文同时含 Usage 小节标题和已用百分比才认，避免把普通聊天
+  // 页的文案误认成额度。
+  var bodyText = (document.body && document.body.innerText) || '';
+  if (RE_USAGE_SECTION.test(bodyText) && RE_USED_PCT.test(bodyText)) {
+    return result('ready', bodyText, 'body');
+  }
+
   // 2) 菜单已打开：在 menuitem 中找精确 Settings/設定/设置（自身或子 span/div，
   //    菜单项可能带 Ctrl+, 后缀）；兜底 [role=menu] 内 button/span/div 精确文案。
   var settingsTarget = null;
@@ -250,6 +261,21 @@ enum UsageQuotaProbe {
       }
     }
   }
+  if (!entry) {
+    // 兜底：aria-label / title 含 更多/More/菜单/Menu 的可见按钮（dock
+    // 的 "更多" 入口在不同版本里 testid/label 可能不同）。
+    var menuWords = ['更多', 'More', '菜单', 'Menu'];
+    var wordButtons = document.querySelectorAll('button,[role="button"]');
+    for (var w = 0; w < wordButtons.length; w++) {
+      var wb = wordButtons[w];
+      if (!isVisible(wb)) continue;
+      var lab = (wb.getAttribute('aria-label') || '') + ' ' + (wb.getAttribute('title') || '');
+      for (var wi = 0; wi < menuWords.length; wi++) {
+        if (lab.indexOf(menuWords[wi]) >= 0) { entry = wb; entryDetail = 'menu-word-entry'; break; }
+      }
+      if (entry) break;
+    }
+  }
   if (entry && canAttempt(probe.menuClicks, 2, probe.lastMenuStep, 3)) {
     probe.menuClicks += 1;
     probe.lastMenuStep = probe.step;
@@ -301,6 +327,6 @@ enum UsageQuotaProbe {
         if state == .ready && (text == nil || text!.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
             return nil
         }
-        return Step(state: state, text: text, detail: detail)
+        return Step(state: state, text: text, detail: detail, stateLabel: stateRaw)
     }
 }

@@ -161,7 +161,10 @@ struct AccountDrawerView: View {
         .frame(width: AccountDrawerView.drawerWidth)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .onAppear { accountStore.refreshAllLoginStatus() }
+        .onAppear {
+            accountStore.refreshAllLoginStatus()
+            quotaStore.refreshStaleUsage()
+        }
     }
 
     @ViewBuilder
@@ -268,6 +271,31 @@ struct AccountDrawerView: View {
             Text("额度未知")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+        } else if let failure = quotaStore.failures[account.id] {
+            // No snapshot and the probe failed: show the classified
+            // reason (and a short diagnostic line) instead of an endless
+            // "同步额度中…". Tapping retries immediately, bypassing the
+            // 3-minute failure throttle. The Button wins over the row's
+            // tap-to-switch gesture, same as the chevron.
+            Button { quotaStore.retryUsage(for: account) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                        Text("额度读取失败（\(failure.reason)）· 点我重试")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let detail = failure.detail {
+                        Text(detail)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
         } else {
             HStack(spacing: 6) {
                 GeometryReader { geo in

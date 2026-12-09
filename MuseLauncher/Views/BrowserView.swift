@@ -53,6 +53,12 @@ struct BrowserView: View {
         Group {
             if let account {
                 ZStack(alignment: .leading) {
+                    // Offscreen host for the quota probe web views (see
+                    // ProbeHostView): probe web views must be in a live
+                    // window or WebKit never lays them out.
+                    ProbeHostView(quotaStore: quotaStore)
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
                     PooledWebView(
                         pool: webViewPool,
                         account: account,
@@ -356,4 +362,23 @@ struct BrowserView: View {
             if toast == message { toast = nil }
         }
     }
+}
+
+/// Offscreen host for the quota probe web views. The probe WKWebViews
+/// are added here as 1024x768 subviews at an offscreen origin, so they
+/// are in a live window (WebKit lays them out and runs their JS) while
+/// never being visible. A probe web view that was never in a window has
+/// no layout viewport, so the probe's isVisible() check failed for every
+/// element and the probe stalled forever.
+private struct ProbeHostView: UIViewRepresentable {
+    let quotaStore: QuotaStore
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        view.isUserInteractionEnabled = false
+        quotaStore.setProbeHostView(view)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
