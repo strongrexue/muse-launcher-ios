@@ -262,6 +262,8 @@ final class WebViewPool: ObservableObject {
     private var autoApproveLevel = 0
     private var currentAccountID: UUID?
     private var approveTimer: Timer?
+    /// Native kick timer for the task probe (see setTaskProbe).
+    private var taskProbeTimer: Timer?
 
     /// Called from BrowserView when the level or the current account
     /// changes. Starts a 1.5s poll while enabled, stops it when off.
@@ -309,6 +311,32 @@ final class WebViewPool: ObservableObject {
             if enabled, let webView = webViews[id] {
                 webView.evaluateJavaScript(TaskProbe.buildStartScript(), completionHandler: nil)
             }
+        }
+        // Native kick: the probe lives in the page, and a pooled web view
+        // that is not on screen gets its own timers (setInterval /
+        // setTimeout) throttled by WebKit — a short reply in another
+        // account can arrive and finish before the page ever re-checks,
+        // and a static page then triggers nothing at all. Kick every
+        // pooled web view on a timer instead, the same way L2
+        // auto-approve polls hidden views: evaluateJavaScript still
+        // runs there. The probe's checkNow is a no-op when idle and
+        // nothing changed, so the kick is cheap.
+        taskProbeTimer?.invalidate()
+        taskProbeTimer = nil
+        guard enabled else { return }
+        taskProbeTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.runTaskProbeKick() }
+        }
+    }
+
+    /// Kick the task probe in every pooled web view (visible or not):
+    /// each probe re-checks its idle state / active task right now
+    /// instead of waiting for its own (possibly throttled) in-page
+    /// timers. Events still arrive through the normal museTask channel.
+    private func runTaskProbeKick() {
+        guard taskProbeEnabled else { return }
+        for view in webViews.values {
+            view.evaluateJavaScript(TaskProbe.checkNowScript, completionHandler: nil)
         }
     }
 
@@ -458,6 +486,10 @@ final class WebViewPool: ObservableObject {
         configuration.mediaTypesRequiringUserActionForPlayback = []
 
         let coordinator = PoolCoordinator(accountID: account.id, state: state)
+        // A web view created while the probe is already on must get it on
+        // its first load too (e.g. recreated after a proxy change, when
+        // no BrowserView.onAppear fires to re-run setTaskProbe).
+        coordinator.taskProbeEnabled = taskProbeEnabled
         coordinator.onURLChange = onURLChange
         coordinator.onDownload = onDownload
         coordinator.onTaskEvent = onTaskEvent

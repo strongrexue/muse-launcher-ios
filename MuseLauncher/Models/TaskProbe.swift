@@ -16,13 +16,13 @@ import Foundation
 /// the emit channel: the Android version posts to chrome.webview /
 /// window.MuseTask, this one posts to window.webkit.messageHandlers.museTask.
 enum TaskProbe {
-    static let scriptVersion = "1.3-launcher-external"
+    static let scriptVersion = "1.4-launcher-external"
 
     static let coreScript: String = #"""
 (function () {
   'use strict';
 
-  var VERSION = '1.3-launcher-external';
+  var VERSION = '1.4-launcher-external';
   if (window.__museTaskProbe && window.__museTaskProbe.version === VERSION) {
     return;
   }
@@ -52,6 +52,7 @@ enum TaskProbe {
   var domObserver = null;
   var idleApprovalObserver = null;
   var idleCheckTimer = null;
+  var idleCheckInterval = null;
   var taskActive = false;
   var taskStartedAt = 0;
   var currentTaskUrl = '';
@@ -308,7 +309,10 @@ enum TaskProbe {
     var texts = [];
     for (var i = 0; i < blocks.length; i++) {
       var t = norm(blocks[i].textContent);
-      if (t.length < 2) continue;
+      // A one-character reply ("在") is a real message: it must count, or
+      // a short external reply is invisible to the snapshot and no task
+      // is ever started for it. Only empty blocks are skipped.
+      if (t.length < 1) continue;
       if (/^(空闲中|工作中|努力工作中|思考中)$/.test(t)) continue;
       texts.push(t);
     }
@@ -372,6 +376,22 @@ enum TaskProbe {
         if (t && RE_REVIEW_WORD.test(t)) return true;
       }
     }
+    // Broad fallback: any visible button whose text CONTAINS an approval
+    // word. The real dialog may not be a dialog/modal/panel, and its
+    // button may carry extra words ("允许并继续", "允许此操作"). Only
+    // 允许/批准/allow/approve are matched as substrings here: bare
+    // 审核/review stay exact-match-only above, so a persistent "审核"
+    // action button cannot fake an approval. Reject/cancel buttons are
+    // never approval.
+    var RE_APPROVAL_PART = /(允许|批准|allow|approve)/i;
+    var RE_REJECT_PART = /(拒绝|取消|deny|cancel|reject)/i;
+    var allBtns = document.querySelectorAll('button, [role="button"]');
+    for (var k = 0; k < allBtns.length; k++) {
+      var ab = allBtns[k];
+      if (!isVisibleControl(ab)) continue;
+      var at = norm(ab.textContent).replace(/[▾⌄▼∨⌵▽]/g, '').trim();
+      if (at && RE_APPROVAL_PART.test(at) && !RE_REJECT_PART.test(at)) return true;
+    }
     return false;
   }
 
@@ -381,7 +401,9 @@ enum TaskProbe {
     var blocks = main.querySelectorAll('article, [data-message-author-role="assistant"], [class*="assistant"], [class*="message"], p');
     for (var i = blocks.length - 1; i >= 0; i--) {
       var t = norm(blocks[i].textContent);
-      if (t && t.length >= 6 && t !== currentTitle) {
+      // Short replies count here too, so a one-character reply shows up
+      // as the notification body instead of falling back to "回复已完成".
+      if (t && t.length >= 1 && t !== currentTitle) {
         return t.length > 80 ? t.slice(0, 80) : t;
       }
     }
@@ -666,6 +688,17 @@ enum TaskProbe {
     lastDomChangedAt = Date.now();
     resetExternalBaseline(lastObservedUrl, EXTERNAL_START_GRACE_MS);
     scheduleExternalQuietCheck(EXTERNAL_START_GRACE_MS + 50);
+    // Periodic idle re-check: checkIdleExternal returns without
+    // scheduling a follow-up when nothing changed, so after the first
+    // check the idle path only re-runs on a DOM mutation. A reply that
+    // arrived while a check was missed (throttled timers in a hidden
+    // web view) would then sit undetected forever on a static page.
+    // A 5s tick closes that gap; it is a no-op while a task is active.
+    if (!idleCheckInterval) {
+      idleCheckInterval = setInterval(function () {
+        if (running && !taskActive) checkIdleExternal(false);
+      }, 5000);
+    }
     if (!idleApprovalObserver && typeof MutationObserver === 'function') {
       try {
         var root = document.documentElement || document.body;
@@ -695,12 +728,18 @@ enum TaskProbe {
     stopActiveTracking();
     if (idleApprovalObserver) { try { idleApprovalObserver.disconnect(); } catch (e) {} idleApprovalObserver = null; }
     if (idleCheckTimer) { clearTimeout(idleCheckTimer); idleCheckTimer = null; }
+    if (idleCheckInterval) { clearInterval(idleCheckInterval); idleCheckInterval = null; }
   }
 
   window.__museTaskProbe = {
     version: VERSION,
     start: start,
     stop: stop,
+    // Re-check right now (called by the pool's native timer for every
+    // pooled web view, visible or not). Safe to call repeatedly: poll()
+    // is a no-op when no task is active, and checkIdleExternal is a
+    // no-op while a task is active.
+    checkNow: function () { if (!running) return; poll(); checkIdleExternal(false); },
     isRunning: function () { return running; },
     stats: function () { return { running: running, taskActive: taskActive, externalTask: externalTask, inFlightStreams: inFlightStreams, version: VERSION }; }
   };
@@ -720,6 +759,11 @@ enum TaskProbe {
     static func buildSyncScript(enabled: Bool) -> String {
         enabled ? buildStartScript() : buildStopScript()
     }
+
+    /// Kick the already-injected probe to re-check right now (called by
+    /// the pool's timer for every pooled web view, visible or not).
+    /// No-op when the probe is not installed in that page.
+    static let checkNowScript = "(function(){try{if(window.__museTaskProbe&&window.__museTaskProbe.checkNow)window.__museTaskProbe.checkNow();}catch(e){}})();"
 
     // MARK: - Task events
 
