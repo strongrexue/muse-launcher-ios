@@ -16,8 +16,10 @@ import SwiftUI
 struct AccountDrawerView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var settings: AppSettings
+    @ObservedObject var quotaStore: QuotaStore
     let currentAccountID: UUID
     let onSelect: (Account) -> Void
+    let onBestQuota: (Bool) -> Void
     let onRequestDelete: (Account) -> Void
     let onConfigure: (Account) -> Void
     let onAddAccount: () -> Void
@@ -37,6 +39,12 @@ struct AccountDrawerView: View {
 
     private var currentAccount: Account? {
         accountStore.accounts.first { $0.id == currentAccountID }
+    }
+
+    /// The account Best Quota / Continue would switch to, or nil when no
+    /// account has quota data yet (the buttons are then disabled).
+    private var bestQuota: Account? {
+        quotaStore.bestQuotaAccount()
     }
 
     private var filteredAccounts: [Account] {
@@ -111,8 +119,29 @@ struct AccountDrawerView: View {
                 tasksList
             }
 
-            // Bottom: add account, global settings only.
+            // Bottom: Best Quota / Continue, add account, global settings.
             VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button { onBestQuota(false) } label: {
+                        Label("最佳额度", systemImage: "bolt.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .modifier(GlassButtonCompat())
+                    .frame(height: 44)
+                    .disabled(bestQuota == nil)
+                    Button { onBestQuota(true) } label: {
+                        Label("继续对话", systemImage: "arrow.right.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .modifier(GlassButtonCompat())
+                    .frame(height: 44)
+                    .disabled(bestQuota == nil)
+                }
+                if bestQuota == nil {
+                    Text("暂无额度数据（登录后打开抽屉自动同步）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Button(action: onAddAccount) {
                     Label("添加 Muse 账号", systemImage: "plus.circle")
                         .frame(maxWidth: .infinity)
@@ -145,37 +174,40 @@ struct AccountDrawerView: View {
                 // A child Button wins over a parent tap gesture, so tapping
                 // the chevron only opens config, tapping anywhere else
                 // (avatar, name, tags, blank space) switches accounts.
-                HStack(spacing: 12) {
-                    AvatarView(account: account, size: 48)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(account.name)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(loggedIn ? Color.green : Color.gray)
-                                .frame(width: 7, height: 7)
-                            Text(loggedIn ? "已登录" : "未登录")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            ForEach(account.tags, id: \.self) { tag in
-                                Text(tag)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 12) {
+                        AvatarView(account: account, size: 48)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(account.name)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(loggedIn ? Color.green : Color.gray)
+                                    .frame(width: 7, height: 7)
+                                Text(loggedIn ? "已登录" : "未登录")
                                     .font(.caption)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.secondary.opacity(0.15), in: Capsule())
+                                    .foregroundStyle(.secondary)
+                                ForEach(account.tags, id: \.self) { tag in
+                                    Text(tag)
+                                        .font(.caption)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(.secondary.opacity(0.15), in: Capsule())
+                                }
                             }
                         }
+                        Spacer()
+                        Button { onConfigure(account) } label: {
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(.secondary)
+                                .padding(8)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    Spacer()
-                    Button { onConfigure(account) } label: {
-                        Image(systemName: "chevron.right")
-                            .foregroundStyle(.secondary)
-                            .padding(8)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    quotaBar(for: account, loggedIn: loggedIn)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { onSelect(account) }
@@ -201,6 +233,57 @@ struct AccountDrawerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+    }
+
+    /// One quota bar at the bottom of the row (Muse Switcher single-bar
+    /// rule: normally the base used %, flipping to the extra used % only
+    /// when base is full — see UsageQuotaSnapshot.barDisplay). Logged-out:
+    /// "未登录", no bar. No data yet: syncing placeholder (45% width) +
+    /// "同步额度中…". A snapshot with no usable percent: "额度未知".
+    @ViewBuilder
+    private func quotaBar(for account: Account, loggedIn: Bool) -> some View {
+        if !loggedIn {
+            Text("未登录")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        } else if let snapshot = quotaStore.snapshots[account.id],
+                  let display = snapshot.barDisplay {
+            HStack(spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.2))
+                        Capsule()
+                            .fill(UsageQuota.color(for: display.pct))
+                            .frame(width: max(geo.size.width * CGFloat(display.pct) / 100,
+                                              display.pct > 0 ? 3 : 0))
+                    }
+                }
+                .frame(height: 3)
+                Text(display.label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        } else if quotaStore.snapshots[account.id] != nil {
+            Text("额度未知")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.2))
+                        Capsule()
+                            .fill(Color.secondary.opacity(0.45))
+                            .frame(width: geo.size.width * 0.45)
+                    }
+                }
+                .frame(height: 3)
+                Text("同步额度中…")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder

@@ -6,9 +6,12 @@ import SwiftUI
 /// limits are written in the UI instead of a switch that does nothing.
 struct GlobalSettingsView: View {
     @ObservedObject var settings: AppSettings
+    @ObservedObject var taskNotificationCenter: TaskNotificationCenter
     @Environment(\.dismiss) private var dismiss
     @State private var proxyCheckResult: String?
     @State private var proxyChecking = false
+    @State private var testNotificationResult: String?
+    @State private var testNotificationSending = false
 
     var body: some View {
         List {
@@ -74,6 +77,32 @@ struct GlobalSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .glassListRow()
+            }
+
+            Section("系统通知") {
+                Toggle("系统通知", isOn: $settings.systemNotificationsEnabled)
+                    .glassListRow()
+                Text("账号任务需要审核或完成时发一条系统通知，点通知可直接切到该账号。只在 App 处于前台时有效：iOS 退后台 5-30 秒就挂起进程，收不到。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .glassListRow()
+                Button(testNotificationSending ? "发送中…" : "发送测试通知") {
+                    testNotificationSending = true
+                    testNotificationResult = nil
+                    Task {
+                        testNotificationResult = await taskNotificationCenter.sendTestNotification()
+                        testNotificationSending = false
+                    }
+                }
+                .disabled(testNotificationSending || !settings.systemNotificationsEnabled)
+                .modifier(GlassButtonCompat())
+                .glassListRow()
+                if let testNotificationResult {
+                    Text(testNotificationResult)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .glassListRow()
+                }
             }
 
             Section("全局代理检测") {

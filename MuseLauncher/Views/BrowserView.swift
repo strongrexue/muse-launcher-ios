@@ -22,14 +22,18 @@ struct BrowserView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var settings: AppSettings
     @ObservedObject var webViewPool: WebViewPool
+    @ObservedObject var quotaStore: QuotaStore
+    @ObservedObject var taskNotificationCenter: TaskNotificationCenter
     let accountID: UUID
     /// 池子的共享加载状态（加载失败时弹错误卡片要直接监听它）。
     @ObservedObject private var poolState: WebViewState
 
-    init(accountStore: AccountStore, settings: AppSettings, webViewPool: WebViewPool, accountID: UUID) {
+    init(accountStore: AccountStore, settings: AppSettings, webViewPool: WebViewPool, quotaStore: QuotaStore, taskNotificationCenter: TaskNotificationCenter, accountID: UUID) {
         self.accountStore = accountStore
         self.settings = settings
         self.webViewPool = webViewPool
+        self.quotaStore = quotaStore
+        self.taskNotificationCenter = taskNotificationCenter
         self.accountID = accountID
         self._poolState = ObservedObject(wrappedValue: webViewPool.state)
     }
@@ -54,6 +58,7 @@ struct BrowserView: View {
                         account: account,
                         onURLChange: { id, url in
                             accountStore.updateLastURL(id, url: url)
+                            taskNotificationCenter.updateCurrentURL(url)
                             if url.contains("muse.ai") {
                                 accountStore.refreshLoginStatus(for: account)
                             }
@@ -141,11 +146,18 @@ struct BrowserView: View {
                         AccountDrawerView(
                             accountStore: accountStore,
                             settings: settings,
+                            quotaStore: quotaStore,
                             currentAccountID: accountID,
                             onSelect: { selected in
                                 showDrawer = false
                                 if selected.id != accountID {
                                     accountStore.lastOpenedAccountID = selected.id
+                                }
+                            },
+                            onBestQuota: { carryContext in
+                                showDrawer = false
+                                Task { @MainActor in
+                                    await switchToBestQuota(carryContext: carryContext)
                                 }
                             },
                             onRequestDelete: { target in
@@ -199,7 +211,7 @@ struct BrowserView: View {
         }
         .sheet(isPresented: $showGlobalSettings) {
             NavigationStack {
-                GlobalSettingsView(settings: settings)
+                GlobalSettingsView(settings: settings, taskNotificationCenter: taskNotificationCenter)
             }
             .preferredColorScheme(settings.colorScheme)
             .glassSheet()
@@ -229,12 +241,41 @@ struct BrowserView: View {
         .onAppear {
             accountStore.refreshAllLoginStatus()
             webViewPool.setAutoApprove(level: settings.autoApproveLevel, currentAccountID: accountID)
+            webViewPool.setTaskProbe(enabled: settings.systemNotificationsEnabled || settings.taskCompleteSoundEnabled)
+            taskNotificationCenter.setCurrentAccount(accountID, url: account?.lastURL ?? "")
+            quotaStore.startRefreshTimer()
+            quotaStore.refreshStaleUsage()
+            // A pending Continue handoff (set by the previous account's
+            // view before it switched here): show the notice, or inject
+            // the carried context once this page is ready.
+            if let notice = webViewPool.pendingNotice, notice.accountID == accountID {
+                webViewPool.pendingNotice = nil
+                showToast(notice.message)
+            }
+            if let handoff = webViewPool.pendingHandoff, handoff.accountID == accountID {
+                webViewPool.pendingHandoff = nil
+                Task { @MainActor in
+                    let injected = await waitAndInjectComposer(context: handoff.context, into: accountID)
+                    showToast(injected
+                        ? "上下文已填入输入框"
+                        : "上下文未能填入（页面未就绪）")
+                }
+            }
         }
         .onChange(of: settings.autoApproveLevel) { _, level in
             webViewPool.setAutoApprove(level: level, currentAccountID: accountID)
         }
+        .onChange(of: settings.systemNotificationsEnabled) { _, enabled in
+            webViewPool.setTaskProbe(enabled: enabled || settings.taskCompleteSoundEnabled)
+            if !enabled { taskNotificationCenter.cancelAll() }
+        }
+        .onChange(of: settings.taskCompleteSoundEnabled) { _, _ in
+            webViewPool.setTaskProbe(enabled: settings.systemNotificationsEnabled || settings.taskCompleteSoundEnabled)
+        }
         .onChange(of: accountID) { _, id in
             webViewPool.setAutoApprove(level: settings.autoApproveLevel, currentAccountID: id)
+            taskNotificationCenter.setCurrentAccount(id, url: accountStore.accounts.first { $0.id == id }?.lastURL ?? "")
+            quotaStore.refreshStaleUsage()
         }
         .onChange(of: account?.proxy) { _, _ in
             // Proxy changed: drop the cached view so the next render
@@ -246,10 +287,54 @@ struct BrowserView: View {
         }
     }
 
+    /// Switch to the account with the most remaining quota (Best Quota).
+    /// With carryContext, the current account's recent conversation is
+    /// exported first; the target view injects it into the composer once
+    /// its page loads (via the pool's pendingHandoff, because this view
+    /// is replaced by the switch). A failed or empty export never blocks
+    /// the switch: the target view is told plainly instead.
+    private func switchToBestQuota(carryContext: Bool) async {
+        guard let best = quotaStore.bestQuotaAccount() else {
+            showToast("暂无额度数据，无法判断最佳账号")
+            return
+        }
+        if best.id == accountID {
+            showToast("当前账号已是额度最充裕的账号")
+            return
+        }
+        if carryContext {
+            let context = await webViewPool.exportConversation(from: accountID)
+            if let context, !context.isEmpty {
+                webViewPool.pendingHandoff = (accountID: best.id, context: context)
+            } else {
+                webViewPool.pendingNotice = (accountID: best.id, message: "已切换到「\(best.name)」：当前对话无可携带的上下文")
+            }
+        }
+        accountStore.lastOpenedAccountID = best.id
+    }
+
+    /// Wait for the target account's page to finish loading, then inject
+    /// the carried context into its composer. Returns true when the page
+    /// reported the composer was set. Up to 30s; a page that never
+    /// becomes ready is a failure, never faked as success.
+    private func waitAndInjectComposer(context: String, into accountID: UUID) async -> Bool {
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
+            if let view = webViewPool.webViewIfExists(for: accountID), !view.isLoading,
+               let url = view.url?.absoluteString, url.contains("muse.ai") {
+                return await webViewPool.injectComposer(text: context, into: accountID)
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        return false
+    }
+
     private func deleteAccount(_ target: Account) {
         accountToDelete = nil
         let storeID = target.storeID
         webViewPool.remove(for: target.id)
+        quotaStore.remove(target.id)
+        taskNotificationCenter.cancelForAccount(target.id)
         accountStore.removeAccount(target)
         WebViewContainer.removeStore(for: storeID) { error in
             if error != nil {

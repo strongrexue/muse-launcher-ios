@@ -4,6 +4,8 @@ struct ContentView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var settings: AppSettings
     @ObservedObject var webViewPool: WebViewPool
+    @ObservedObject var quotaStore: QuotaStore
+    @ObservedObject var taskNotificationCenter: TaskNotificationCenter
 
     private var selectedID: UUID? {
         if let id = accountStore.lastOpenedAccountID,
@@ -17,7 +19,14 @@ struct ContentView: View {
         NavigationStack {
             Group {
                 if let id = selectedID {
-                    BrowserView(accountStore: accountStore, settings: settings, webViewPool: webViewPool, accountID: id)
+                    BrowserView(
+                        accountStore: accountStore,
+                        settings: settings,
+                        webViewPool: webViewPool,
+                        quotaStore: quotaStore,
+                        taskNotificationCenter: taskNotificationCenter,
+                        accountID: id
+                    )
                 } else {
                     ProgressView()
                 }

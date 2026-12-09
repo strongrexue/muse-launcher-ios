@@ -55,6 +55,17 @@ final class AppSettings: ObservableObject {
     @Published var taskCompleteSoundEnabled: Bool {
         didSet { save() }
     }
+    /// Native system notifications for task approval / completion. Default
+    /// on. Foreground-only: iOS suspends the app 5-30s after it goes to
+    /// the background, so no background monitoring is possible.
+    @Published var systemNotificationsEnabled: Bool {
+        didSet { save() }
+    }
+    /// Whether the iOS notification permission has been requested already
+    /// (asked once, not on every launch).
+    @Published var notificationPermissionRequested: Bool {
+        didSet { save() }
+    }
 
     private let defaults: UserDefaults
     private let prefix = "MuseLauncher.settings.v1."
@@ -66,6 +77,8 @@ final class AppSettings: ObservableObject {
         autoApproveLevel = defaults.object(forKey: prefix + "autoApprove") as? Int ?? 0
         taskPanelEnabled = defaults.object(forKey: prefix + "taskPanel") as? Bool ?? false
         taskCompleteSoundEnabled = defaults.object(forKey: prefix + "taskSound") as? Bool ?? false
+        systemNotificationsEnabled = defaults.object(forKey: prefix + "systemNotifications") as? Bool ?? true
+        notificationPermissionRequested = defaults.object(forKey: prefix + "notificationPermissionRequested") as? Bool ?? false
     }
 
     private func save() {
@@ -74,6 +87,8 @@ final class AppSettings: ObservableObject {
         defaults.set(autoApproveLevel, forKey: prefix + "autoApprove")
         defaults.set(taskPanelEnabled, forKey: prefix + "taskPanel")
         defaults.set(taskCompleteSoundEnabled, forKey: prefix + "taskSound")
+        defaults.set(systemNotificationsEnabled, forKey: prefix + "systemNotifications")
+        defaults.set(notificationPermissionRequested, forKey: prefix + "notificationPermissionRequested")
     }
 
     var colorScheme: ColorScheme? {

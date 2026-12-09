@@ -27,6 +27,14 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     weak var state: WebViewState?
     var onURLChange: ((UUID, String) -> Void)?
     var onDownload: ((String) -> Void)?
+    /// Task-probe event from the page (started / progress / review /
+    /// completed). Set by the pool; the pool forwards it to the
+    /// TaskNotificationCenter.
+    var onTaskEvent: ((UUID, TaskProbe.ParsedTaskEvent) -> Void)?
+    /// Whether the task probe is running in this web view (notifications
+    /// and/or the completion sound are on). Synced on page finish, like
+    /// the auto-approve script.
+    var taskProbeEnabled = false
     weak var webView: WKWebView?
     /// 最近一次主框导航的 URL：用来在失败时区分主框和子框（iframe）。
     var pendingMainFrameURL: URL?
@@ -39,7 +47,15 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
     /// Blob-download bridge: the page's JS posts {filename, dataUrl} here
     /// (see downloadBridgeScript). Decode the base64 and save it to
     /// Documents, the same place attachment downloads go.
+    /// Task-probe events arrive on "museTask" as a JSON string (see
+    /// TaskProbe); they are parsed and forwarded, never executed.
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "museTask" {
+            guard let raw = message.body as? String,
+                  let event = TaskProbe.parseEventJson(raw) else { return }
+            onTaskEvent?(accountID, event)
+            return
+        }
         guard message.name == "museDownload",
               let body = message.body as? [String: Any],
               let filename = body["filename"] as? String,
@@ -72,6 +88,13 @@ final class PoolCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         state?.currentURLString = url
         if !url.isEmpty { onURLChange?(accountID, url) }
         clearLoadError()
+        // The task probe is a page script: (re)start it on every full
+        // navigation, so a fresh page is observed from the start. The
+        // script is idempotent, and the SPA keeps it alive across
+        // in-page navigation.
+        if taskProbeEnabled {
+            webView.evaluateJavaScript(TaskProbe.buildStartScript(), completionHandler: nil)
+        }
     }
 
     /// 记录主框导航，供失败时区分主框 / 子框。子框（iframe、广告）失败
@@ -253,6 +276,77 @@ final class WebViewPool: ObservableObject {
         }
     }
 
+    // MARK: - Task probe (notifications / completion sound)
+
+    /// Task-probe events from any pooled web view (started / progress /
+    /// review / completed). Forwarded by each coordinator; the app sets
+    /// it to forward into the TaskNotificationCenter.
+    var onTaskEvent: ((UUID, TaskProbe.ParsedTaskEvent) -> Void)?
+
+    /// Whether the probe is running. Mirrors the notification / sound
+    /// switches: on when either is enabled.
+    private var taskProbeEnabled = false
+
+    /// Pending Continue handoff: context exported from the account the
+    /// user switched away from, waiting for the target account's page to
+    /// load so it can be pre-filled into the composer. Set by the old
+    /// BrowserView before switching; consumed (and cleared) by the
+    /// target's BrowserView on appear. The old view is replaced by the
+    /// switch, so the handoff state has to live here, not in a view.
+    var pendingHandoff: (accountID: UUID, context: String)?
+    /// A one-line notice for the target account's view (e.g. the export
+    /// found no context to carry). Same lifecycle as pendingHandoff.
+    var pendingNotice: (accountID: UUID, message: String)?
+
+    /// Turn the task probe on or off for all pooled web views (mirrors
+    /// setAutoApprove). The per-page script is (re)started on the next
+    /// navigation completion. Enabling it on an already-loaded view also
+    /// injects it immediately, so the current page is observed.
+    func setTaskProbe(enabled: Bool) {
+        taskProbeEnabled = enabled
+        for (id, coordinator) in coordinators {
+            coordinator.taskProbeEnabled = enabled
+            if enabled, let webView = webViews[id] {
+                webView.evaluateJavaScript(TaskProbe.buildStartScript(), completionHandler: nil)
+            }
+        }
+    }
+
+    /// Whether the given account currently opens without its proxy
+    /// (session-only "不用代理打开" from the error card). The quota probe
+    /// mirrors it: a quota read must not route through a proxy the user
+    /// just bypassed.
+    func isProxyBypassed(for accountID: UUID) -> Bool {
+        proxyBypassedAccounts.contains(accountID)
+    }
+
+    /// The pooled web view for an account, if one has been created. Used
+    /// by Continue: the source account's page is only read when it has
+    /// already been opened at least once.
+    func webViewIfExists(for accountID: UUID) -> WKWebView? {
+        webViews[accountID]
+    }
+
+    /// Export the current account's recent conversation (Continue
+    /// handoff). Runs the export JS, then builds the compact handoff text
+    /// (last 8 messages, capped). Returns nil when the page is not a chat
+    /// or the export found nothing.
+    func exportConversation(from accountID: UUID) async -> String? {
+        guard let webView = webViews[accountID] else { return nil }
+        guard let raw = try? await webView.evaluateJavaScript(TaskProbe.exportConversationJs) as? String,
+              !raw.isEmpty else { return nil }
+        return TaskProbe.handoffText(fromExportJSON: raw)
+    }
+
+    /// Inject a pre-filled message into an account's composer (Continue
+    /// handoff). Returns true when the page reported the composer was set.
+    func injectComposer(text: String, into accountID: UUID) async -> Bool {
+        guard let webView = webViews[accountID] else { return false }
+        let script = TaskProbe.buildInjectComposerJs(text)
+        let result = try? await webView.evaluateJavaScript(script)
+        return TaskProbe.parseInjectResult(result)
+    }
+
     private func runAutoApprove() {
         guard autoApproveLevel > 0 else { return }
         let targets: [WKWebView]
@@ -341,6 +435,7 @@ final class WebViewPool: ObservableObject {
         if let existing = webViews[account.id] {
             coordinators[account.id]?.onURLChange = onURLChange
             coordinators[account.id]?.onDownload = onDownload
+            coordinators[account.id]?.onTaskEvent = onTaskEvent
             return existing
         }
         let store = WKWebsiteDataStore(forIdentifier: account.storeID)
@@ -365,11 +460,13 @@ final class WebViewPool: ObservableObject {
         let coordinator = PoolCoordinator(accountID: account.id, state: state)
         coordinator.onURLChange = onURLChange
         coordinator.onDownload = onDownload
+        coordinator.onTaskEvent = onTaskEvent
         // Blob-download bridge + auto-approve polling need the coordinator
         // as the page's message handler / script host. Added before the
         // web view is created, so it is live from the first page load.
         let contentController = WKUserContentController()
         contentController.add(coordinator, name: "museDownload")
+        contentController.add(coordinator, name: "museTask")
         contentController.addUserScript(WKUserScript(
             source: Self.downloadBridgeScript,
             injectionTime: .atDocumentEnd,
