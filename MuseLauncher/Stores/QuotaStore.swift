@@ -218,12 +218,13 @@ final class QuotaStore: ObservableObject {
         let box = ResultBox()
         let completed = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
-                await MainActor.run {
-                    do {
-                        box.raw = try await view.evaluateJavaScript(UsageQuotaProbe.stepScript)
-                    } catch {
-                        box.raw = nil
-                    }
+                // evaluateJavaScript is MainActor-isolated, so this await
+                // hops to the MainActor by itself; wrapping it in
+                // MainActor.run does not compile because the body is async.
+                do {
+                    box.raw = try await view.evaluateJavaScript(UsageQuotaProbe.stepScript)
+                } catch {
+                    box.raw = nil
                 }
                 return true
             }
