@@ -345,6 +345,21 @@ final class WebViewPool: ObservableObject {
         }
     }
 
+    /// 检测失败时给界面看的原因：HTTP 状态和空响应都单独说明，
+    /// 不让 JSONDecoder 的“数据丢失 (4865)”背锅。
+    private enum ProxyTestError: LocalizedError {
+        case httpStatus(String, Int)
+        case emptyResponse(String)
+        var errorDescription: String? {
+            switch self {
+            case .httpStatus(let url, let code):
+                return "代理已通，但 \(url) 返回 HTTP \(code)（目标站不可达或被限）"
+            case .emptyResponse(let url):
+                return "代理已通，但 \(url) 返回了空数据"
+            }
+        }
+    }
+
     /// Health check: fetch ipinfo.io/json through the given proxy and
     /// return "IP · 国家" on success. Only save a proxy after this passes.
     /// NOTE (2026-12-09): 之前用 URLSession + ProxyConfiguration（Network 框架）
@@ -381,14 +396,33 @@ final class WebViewPool: ObservableObject {
             delegate = ProxyAuthDelegate(username: username, password: pwd)
         }
         let session = URLSession(configuration: sessionConfig, delegate: delegate, delegateQueue: nil)
-        do {
-            let (data, _) = try await session.data(from: URL(string: "https://ipinfo.io/json")!)
-            struct Info: Decodable { var ip: String; var country: String?; var city: String? }
-            let info = try JSONDecoder().decode(Info.self, from: data)
-            return .success("\(info.ip) · \(info.country ?? "") \(info.city ?? "")")
-        } catch {
-            return .failure(error)
+        // 先试 ipinfo.io（带国家/城市），不行再试 ipify（只返回 IP）。
+        // 之前不查 HTTP 状态：目标站返回错误状态 + 空 body 时，JSONDecoder 对空
+        // 数据报“数据丢失 (4865)”，看起来像代理坏了，其实是目标站的问题。
+        // 只要拿到 HTTP 响应就说明代理隧道是通的；两个目标都失败才算检测失败。
+        struct Info: Decodable { var ip: String; var country: String?; var city: String? }
+        var lastError: Error?
+        for urlString in ["https://ipinfo.io/json", "https://api.ipify.org?format=json"] {
+            do {
+                let (data, response) = try await session.data(from: URL(string: urlString)!)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                guard status == 200 else {
+                    lastError = ProxyTestError.httpStatus(urlString, status)
+                    continue
+                }
+                guard !data.isEmpty else {
+                    lastError = ProxyTestError.emptyResponse(urlString)
+                    continue
+                }
+                let info = try JSONDecoder().decode(Info.self, from: data)
+                let place = [info.country, info.city].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+                return .success(place.isEmpty ? info.ip : "\(info.ip) · \(place)")
+            } catch {
+                lastError = error
+                continue
+            }
         }
+        return .failure(lastError ?? ProxyTestError.emptyResponse("https://ipinfo.io/json"))
     }
 }
 
