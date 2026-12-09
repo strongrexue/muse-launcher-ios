@@ -804,7 +804,8 @@ enum TaskProbe {
     } catch (err) {
       return JSON.stringify({ ok: false, error: String(err && (err.message || err)) });
     }
-  })();"""#
+  })();
+  """#
 
     /// Build the handoff text from an exportConversationJs result: the last
     /// 8 messages, "[ROLE]: content" each (content capped at 900 chars),
