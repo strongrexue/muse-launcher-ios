@@ -335,7 +335,9 @@ final class WebViewPool: ObservableObject {
             self.password = password
         }
         func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-            if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodHTTPProxy {
+            // NOTE: NSURLAuthenticationMethodHTTPProxy 常量在这个 SDK 的 Swift 里不可见，
+            // 直接用它的字符串值比较（authenticationMethod 本身就是 String）。
+            if challenge.protectionSpace.authenticationMethod == "NSURLAuthenticationMethodHTTPProxy" {
                 completionHandler(.useCredential, URLCredential(user: username, password: password, persistence: .forSession))
             } else {
                 completionHandler(.performDefaultHandling, nil)
