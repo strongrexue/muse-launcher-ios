@@ -358,8 +358,8 @@ final class WebViewPool: ObservableObject {
             dict[kCFNetworkProxiesSOCKSProxy] = proxy.host
             dict[kCFNetworkProxiesSOCKSPort] = proxy.port
             if let username, let pwd {
-                dict[kCFNetworkProxiesSOCKSProxyUsername] = username
-                dict[kCFNetworkProxiesSOCKSProxyPassword] = pwd
+                dict[kCFNetworkProxiesSOCKSUser] = username
+                dict[kCFNetworkProxiesSOCKSPassword] = pwd
             }
         }
         sessionConfig.connectionProxyDictionary = dict
