@@ -206,41 +206,34 @@ final class QuotaStore: ObservableObject {
         }
     }
 
-    /// One probe step with a hard timeout. Mirrors waitForLoad: a
-    /// suspended content process can leave evaluateJavaScript hanging
-    /// forever, which used to wedge the whole sweep (sweepRunning never
-    /// cleared, every later refresh dropped). Returns completed=false on
-    /// timeout; the raw value is only meaningful when completed is true.
+    /// One probe step with a hard timeout. A suspended content process
+    /// can leave evaluateJavaScript hanging forever, which used to wedge
+    /// the whole sweep (sweepRunning never cleared, every later refresh
+    /// dropped). Returns completed=false on timeout; the raw value is
+    /// only meaningful when completed is true.
+    ///
+    /// The JS call runs in an explicit @MainActor Task raced against a
+    /// timeout Task that cancels it. It must NOT run inside a
+    /// withTaskGroup child task: those closures are @Sendable and
+    /// concurrent, and Swift 6 region isolation rejects sending the
+    /// script string to the MainActor-isolated evaluateJavaScript
+    /// (it bridges the String to Objective-C, which the checker treats
+    /// as a cross-isolation data race).
     private func evaluateStep(_ view: WKWebView, timeoutSeconds: TimeInterval = 10) async -> (completed: Bool, raw: Any?) {
-        final class ResultBox: @unchecked Sendable {
-            var raw: Any?
-        }
-        let box = ResultBox()
-        // Capture the script outside the concurrent child tasks: reading
-        // the static from a @Sendable closure and sending it to the
-        // MainActor is flagged as a data race by Swift 6 region isolation.
-        let script = UsageQuotaProbe.stepScript
-        let completed = await withTaskGroup(of: Bool.self) { group in
-            group.addTask {
-                // evaluateJavaScript is MainActor-isolated, so this await
-                // hops to the MainActor by itself; wrapping it in
-                // MainActor.run does not compile because the body is async.
-                do {
-                    box.raw = try await view.evaluateJavaScript(script)
-                } catch {
-                    box.raw = nil
-                }
-                return true
+        let jsTask = Task { @MainActor in
+            do {
+                return try await view.evaluateJavaScript(UsageQuotaProbe.stepScript) as Any?
+            } catch {
+                return nil as Any?
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
-                return false
-            }
-            let first = await group.next() ?? false
-            group.cancelAll()
-            return first
         }
-        return (completed, box.raw)
+        let timeoutTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+            jsTask.cancel()
+        }
+        let raw = await jsTask.value
+        timeoutTask.cancel()
+        return (!jsTask.isCancelled, raw)
     }
 
     /// The most informative probe diagnostic: the step's own detail
