@@ -1,3 +1,4 @@
+import CFNetwork
 import Foundation
 import Network
 import SwiftUI
