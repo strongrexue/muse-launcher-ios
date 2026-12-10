@@ -93,18 +93,19 @@ struct AccountTopBar: View {
                         }
                     }
                     .frame(width: 36, height: 4)
-                    // In a tight bar this small caption loses the space race
-                    // to the account name and collapses to "...". Higher
-                    // priority keeps the percentage; the name truncates first.
                     Text(display.label)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .layoutPriority(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(UsageQuota.color(for: display.pct).opacity(0.15), in: Capsule())
+                // Let the pill claim its full content width in the top bar;
+                // otherwise the whole pill shrinks and the caption becomes
+                // "...". The account name (truncationMode) yields first.
+                .layoutPriority(1)
             } else if quotaFailure != nil {
                 Button { quotaStore.retryUsage(for: account) } label: {
                     HStack(spacing: 4) {
