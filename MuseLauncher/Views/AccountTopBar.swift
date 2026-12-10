@@ -93,10 +93,14 @@ struct AccountTopBar: View {
                         }
                     }
                     .frame(width: 36, height: 4)
+                    // In a tight bar this small caption loses the space race
+                    // to the account name and collapses to "...". Higher
+                    // priority keeps the percentage; the name truncates first.
                     Text(display.label)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .layoutPriority(1)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
