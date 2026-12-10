@@ -219,12 +219,17 @@ final class QuotaStore: ObservableObject {
     /// script string to the MainActor-isolated evaluateJavaScript
     /// (it bridges the String to Objective-C, which the checker treats
     /// as a cross-isolation data race).
-    private func evaluateStep(_ view: WKWebView, timeoutSeconds: TimeInterval = 10) async -> (completed: Bool, raw: Any?) {
+    ///
+    /// The step script always returns a JSON *String* (see result() in
+    /// UsageQuotaProbe), so the Task's Success is narrowed to String? —
+    /// Any? is not Sendable and Swift 6 rejects it crossing the actor
+    /// boundary via Task.value / cancellation.
+    private func evaluateStep(_ view: WKWebView, timeoutSeconds: TimeInterval = 10) async -> (completed: Bool, raw: String?) {
         let jsTask = Task { @MainActor in
             do {
-                return try await view.evaluateJavaScript(UsageQuotaProbe.stepScript) as Any?
+                return try await view.evaluateJavaScript(UsageQuotaProbe.stepScript) as? String
             } catch {
-                return nil as Any?
+                return nil as String?
             }
         }
         let timeoutTask = Task {
