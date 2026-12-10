@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import WebKit
 
-/// One failed quota probe attempt, shown in the drawer row. `detail` is
+/// One failed quota probe attempt, shown in the sheet row. `detail` is
 /// a short diagnostic (last probe state, or a page-text excerpt capped
 /// at ~120 chars) — never the full page text.
 struct QuotaFailure {
@@ -14,10 +14,10 @@ struct QuotaFailure {
 
 /// Per-account quota state: snapshots, refresh throttling, the hidden probe
 /// web views, and the Best Quota pick. @MainActor: WKWebView is main-thread
-/// only, and the drawer reads `snapshots` directly.
+/// only, and the sheet reads `snapshots` directly.
 ///
 /// Refresh triggers (all call refreshStaleUsage, which is throttled by the
-/// cache): drawer appear, account switch, navigation complete, login-status
+/// cache): sheet appear, account switch, navigation complete, login-status
 /// change, and a 1-minute foreground timer. Only logged-in accounts are
 /// probed, current account first. A probe is a transient hidden WKWebView
 /// in the same data store as the account (so cookies/login carry over) with
@@ -25,8 +25,8 @@ struct QuotaFailure {
 /// Settings → Usage, parses the dialog text, and is released again.
 @MainActor
 final class QuotaStore: ObservableObject {
-    /// Latest quota snapshot per account id. The drawer re-renders when
-    /// this changes. No entry = no data yet (the drawer shows the syncing
+    /// Latest quota snapshot per account id. The sheet re-renders when
+    /// this changes. No entry = no data yet (the sheet shows the syncing
     /// placeholder); a failed probe keeps the old snapshot.
     @Published private(set) var snapshots: [UUID: UsageQuotaSnapshot] = [:]
 
@@ -37,7 +37,7 @@ final class QuotaStore: ObservableObject {
     private var activeProbes: [UUID: WKWebView] = [:]
     private var sweepRunning = false
 
-    /// Last failed probe attempt per account, surfaced in the drawer so
+    /// Last failed probe attempt per account, surfaced in the sheet so
     /// the user sees a reason (and a retry) instead of an endless
     /// "同步额度中…". A failure never clears an old snapshot.
     @Published private(set) var failures: [UUID: QuotaFailure] = [:]
@@ -84,7 +84,7 @@ final class QuotaStore: ObservableObject {
         }
     }
 
-    /// Manual retry from the drawer: bypasses the 3-minute failure
+    /// Manual retry from the sheet: bypasses the 3-minute failure
     /// throttle and runs the probe immediately. The failure entry is
     /// cleared first so the row shows "同步额度中…" while it runs.
     func retryUsage(for account: Account) {
@@ -219,17 +219,12 @@ final class QuotaStore: ObservableObject {
     /// script string to the MainActor-isolated evaluateJavaScript
     /// (it bridges the String to Objective-C, which the checker treats
     /// as a cross-isolation data race).
-    ///
-    /// The step script always returns a JSON *String* (see result() in
-    /// UsageQuotaProbe), so the Task's Success is narrowed to String? —
-    /// Any? is not Sendable and Swift 6 rejects it crossing the actor
-    /// boundary via Task.value / cancellation.
-    private func evaluateStep(_ view: WKWebView, timeoutSeconds: TimeInterval = 10) async -> (completed: Bool, raw: String?) {
+    private func evaluateStep(_ view: WKWebView, timeoutSeconds: TimeInterval = 10) async -> (completed: Bool, raw: Any?) {
         let jsTask = Task { @MainActor in
             do {
-                return try await view.evaluateJavaScript(UsageQuotaProbe.stepScript) as? String
+                return try await view.evaluateJavaScript(UsageQuotaProbe.stepScript) as Any?
             } catch {
-                return nil as String?
+                return nil as Any?
             }
         }
         let timeoutTask = Task {

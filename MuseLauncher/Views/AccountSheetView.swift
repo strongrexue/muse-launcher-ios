@@ -1,0 +1,342 @@
+import SwiftUI
+
+/// Account sheet, opened by tapping the avatar in the native top bar.
+/// Replaces the old left drawer (removed 2026-12-10): same content,
+/// presented as a Liquid Glass modal sheet instead of a side panel.
+/// iOS Liquid Glass style: frosted material via the presentation's
+/// glassSheet(), segmented Accounts/Tasks control — not a copy of
+/// Android's blue pill tabs and three-icons-per-row layout.
+/// Full width (a sheet, not a fixed-width drawer). No back/forward/
+/// refresh/address row: every page is fixed to muse.ai. No separate
+/// Task Board button at the bottom: it duplicated the Tasks tab.
+/// One row = avatar + name + login dot / tags + chevron. Tap to switch,
+/// swipe left to delete, chevron / long-press for config (avatar, name,
+/// tags, proxy).
+struct AccountSheetView: View {
+    @ObservedObject var accountStore: AccountStore
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var quotaStore: QuotaStore
+    let currentAccountID: UUID
+    let onSelect: (Account) -> Void
+    let onBestQuota: (Bool) -> Void
+    let onRequestDelete: (Account) -> Void
+    let onConfigure: (Account) -> Void
+    let onAddAccount: () -> Void
+    let onShowGlobalSettings: () -> Void
+    let onClose: () -> Void
+
+    @State private var tab: SheetTab = .accounts
+    @State private var searchText = ""
+
+    enum SheetTab { case accounts, tasks }
+
+    private var currentAccount: Account? {
+        accountStore.accounts.first { $0.id == currentAccountID }
+    }
+
+    /// The account Best Quota / Continue would switch to, or nil when no
+    /// account has quota data yet (the buttons are then disabled).
+    private var bestQuota: Account? {
+        quotaStore.bestQuotaAccount()
+    }
+
+    private var filteredAccounts: [Account] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return accountStore.accounts }
+        return accountStore.accounts.filter {
+            $0.name.localizedCaseInsensitiveContains(q)
+                || $0.tags.contains { $0.localizedCaseInsensitiveContains(q) }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header: current account, theme toggle, close.
+            HStack(spacing: 12) {
+                if let account = currentAccount {
+                    AvatarView(account: account, size: 52)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(account.name)
+                            .font(.title3)
+                            .fontWeight(.semibold)
+                            .lineLimit(1)
+                        Text("\(accountStore.accounts.count) 个账号 · 相互隔离")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button {
+                    settings.theme = settings.theme == .dark ? .light : .dark
+                } label: {
+                    Image(systemName: settings.theme == .dark ? "sun.max.fill" : "moon.fill")
+                }
+                .modifier(GlassButtonCompat())
+                .frame(width: 40, height: 40)
+                Button("完成", action: onClose)
+                    .modifier(GlassButtonCompat())
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+
+            Picker("账号管理", selection: $tab) {
+                Text("账号").tag(SheetTab.accounts)
+                Text("任务").tag(SheetTab.tasks)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+
+            if tab == .accounts {
+                // Search sits ABOVE the List, on the glass background, not
+                // as a List row: a List row paints a white system
+                // background behind the field, which is why the search
+                // area looked like a white block in the screenshot.
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("搜索名称或标签", text: $searchText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                accountsList
+            } else {
+                tasksList
+            }
+
+            // Bottom: Best Quota / Continue, add account, global settings.
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button { onBestQuota(false) } label: {
+                        Label("最佳额度", systemImage: "bolt.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .modifier(GlassButtonCompat())
+                    .frame(height: 44)
+                    .disabled(bestQuota == nil)
+                    Button { onBestQuota(true) } label: {
+                        Label("继续对话", systemImage: "arrow.right.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .modifier(GlassButtonCompat())
+                    .frame(height: 44)
+                    .disabled(bestQuota == nil)
+                }
+                if bestQuota == nil {
+                    Text("暂无额度数据（登录后打开账号浮层自动同步）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Button(action: onAddAccount) {
+                    Label("添加 Muse 账号", systemImage: "plus.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .modifier(GlassButtonCompat())
+                .frame(height: 44)
+                Button(action: onShowGlobalSettings) {
+                    Label("全局设置", systemImage: "gearshape")
+                        .frame(maxWidth: .infinity)
+                }
+                .modifier(GlassButtonCompat())
+                .frame(height: 44)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        // No fixed width and no own glass background: a sheet is full
+        // width and the presentation's glassSheet() supplies the frosted
+        // material (the old drawer needed both because it was a side
+        // panel). The Lists inside already use transparent rows.
+        .onAppear {
+            accountStore.refreshAllLoginStatus()
+            quotaStore.refreshStaleUsage()
+        }
+    }
+
+    @ViewBuilder
+    private var accountsList: some View {
+        List {
+            ForEach(filteredAccounts) { account in
+                let loggedIn = accountStore.loginStatus[account.id] ?? false
+                // Whole row switches, chevron still opens config: the row
+                // itself is an onTapGesture, the chevron is a real Button.
+                // A child Button wins over a parent tap gesture, so tapping
+                // the chevron only opens config, tapping anywhere else
+                // (avatar, name, tags, blank space) switches accounts.
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 12) {
+                        AvatarView(account: account, size: 48)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(account.name)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(loggedIn ? Color.green : Color.gray)
+                                    .frame(width: 7, height: 7)
+                                Text(loggedIn ? "已登录" : "未登录")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                ForEach(account.tags, id: \.self) { tag in
+                                    Text(tag)
+                                        .font(.caption)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(.secondary.opacity(0.15), in: Capsule())
+                                }
+                            }
+                        }
+                        Spacer()
+                        Button { onConfigure(account) } label: {
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(.secondary)
+                                .padding(8)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    quotaBar(for: account, loggedIn: loggedIn)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { onSelect(account) }
+                .listRowBackground(
+                    account.id == currentAccountID
+                        ? Color.accentColor.opacity(0.12)
+                        : Color.clear
+                )
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) { onRequestDelete(account) } label: {
+                        Label("删除", systemImage: "trash")
+                    }
+                }
+            }
+            .onDelete { indexSet in
+                if let first = indexSet.first {
+                    onRequestDelete(filteredAccounts[first])
+                }
+            }
+            .onMove { source, destination in
+                accountStore.moveAccount(from: source, to: destination)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+    }
+
+    /// One quota bar at the bottom of the row (Muse Switcher single-bar
+    /// rule: normally the base used %, flipping to the extra used % only
+    /// when base is full — see UsageQuotaSnapshot.barDisplay). Logged-out:
+    /// "未登录", no bar. No data yet: syncing placeholder (45% width) +
+    /// "同步额度中…". A snapshot with no usable percent: "额度未知".
+    @ViewBuilder
+    private func quotaBar(for account: Account, loggedIn: Bool) -> some View {
+        if !loggedIn {
+            Text("未登录")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        } else if let snapshot = quotaStore.snapshots[account.id],
+                  let display = snapshot.barDisplay {
+            HStack(spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.2))
+                        Capsule()
+                            .fill(UsageQuota.color(for: display.pct))
+                            .frame(width: max(geo.size.width * CGFloat(display.pct) / 100,
+                                              display.pct > 0 ? 3 : 0))
+                    }
+                }
+                .frame(height: 3)
+                Text(display.label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        } else if quotaStore.snapshots[account.id] != nil {
+            Text("额度未知")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        } else if let failure = quotaStore.failures[account.id] {
+            // No snapshot and the probe failed: show the classified
+            // reason (and a short diagnostic line) instead of an endless
+            // "同步额度中…". Tapping retries immediately, bypassing the
+            // 3-minute failure throttle. The Button wins over the row's
+            // tap-to-switch gesture, same as the chevron.
+            Button { quotaStore.retryUsage(for: account) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                        Text("额度读取失败（\(failure.reason)）· 点我重试")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let detail = failure.detail {
+                        Text(detail)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+        } else {
+            HStack(spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.2))
+                        Capsule()
+                            .fill(Color.secondary.opacity(0.45))
+                            .frame(width: geo.size.width * 0.45)
+                    }
+                }
+                .frame(height: 3)
+                Text("同步额度中…")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var tasksList: some View {
+        // Glass list: every row transparent, see glassListRow().
+        List {
+            if settings.taskPanelEnabled {
+                Section("跨账号简报（前台版）") {
+                    ForEach(accountStore.accounts) { account in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(account.name).font(.headline)
+                            Text(account.lastURL ?? "还没有打开过页面")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .glassListRow()
+                    }
+                }
+                Text("iOS 上只在前台轮询，后台账号不更新；任务完成提示音同理。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .glassListRow()
+            } else {
+                Section {
+                    Text("主任务面板未开启。")
+                        .glassListRow()
+                    Button("去全局设置开启") { onShowGlobalSettings() }
+                        .glassListRow()
+                } footer: {
+                    Text("实时汇总各账号进行中 / 待审核 / 已完成对话，点击卡片直达并移除。")
+                }
+            }
+        }
+        .glassList()
+    }
+}

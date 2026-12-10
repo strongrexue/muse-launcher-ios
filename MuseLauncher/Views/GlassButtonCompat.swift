@@ -31,7 +31,7 @@ extension View {
         listRowBackground(Color.clear)
     }
 
-    /// A bottom sheet with the same frosted Liquid Glass as the drawer.
+    /// A bottom sheet with the same frosted Liquid Glass as the account sheet.
     /// Applied at the presentation site (BrowserView), not inside the
     /// sheet's own view: the sheet's background belongs to the container.
     func glassSheet() -> some View {

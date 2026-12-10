@@ -1,7 +1,7 @@
 import SwiftUI
 import PhotosUI
 
-/// Per-account config, opened from the drawer's chevron / long-press.
+/// Per-account config, opened from the account sheet's chevron / long-press.
 /// Liquid Glass on iOS 26+, standard card style below that.
 /// Avatar: 1-2 characters / emoji, or an uploaded square image.
 /// Name, tags (comma separated), and per-account proxy: http/https/socks5

@@ -21,7 +21,7 @@ struct UsageQuotaSnapshot {
     /// The single-bar display (Muse Switcher rule): the bar shows the
     /// base (weekly/plan) used %; only when base is full (>= 99%) it
     /// flips to the extra (top-up) used %. Returns nil when there is no
-    /// usable percent at all (the drawer then shows "额度未知").
+    /// usable percent at all (the sheet then shows "额度未知").
     var barDisplay: (pct: Int, label: String)? {
         if let weekly = weeklyUsedPct {
             let base = Int(weekly.rounded())
