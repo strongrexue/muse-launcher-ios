@@ -78,9 +78,6 @@ struct AccountTopBar: View {
                 .fontWeight(.semibold)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                // Out-ranks the trailing spacer so the name keeps more of
-                // its width before truncating; still below the pill.
-                .layoutPriority(1)
 
             if let display = quotaDisplay {
                 HStack(spacing: 6) {
@@ -105,9 +102,6 @@ struct AccountTopBar: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(UsageQuota.color(for: display.pct).opacity(0.15), in: Capsule())
-                // Highest priority so the percentage never truncates; the
-                // name (1) and spacer (0) yield width before the pill does.
-                .layoutPriority(2)
             } else if quotaFailure != nil {
                 Button { quotaStore.retryUsage(for: account) } label: {
                     HStack(spacing: 4) {
@@ -126,7 +120,12 @@ struct AccountTopBar: View {
                 .accessibilityLabel("额度同步失败，点按重试")
             }
 
-            Spacer()
+            // Last to receive width: a long name (its ideal is the full
+            // string) claims space first and truncates late, pushing the pill
+            // toward the buttons; with a short name this spacer still absorbs
+            // the slack so name and pill stay adjacent on the left.
+            Spacer(minLength: 0)
+                .layoutPriority(-1)
 
             Button(action: onBestQuota) {
                 Image(systemName: "bolt.fill")
