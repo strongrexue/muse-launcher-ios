@@ -79,6 +79,15 @@ struct BrowserView: View {
                         accountStore: accountStore,
                         quotaStore: quotaStore,
                         onAvatarTap: { showAccountSheet = true },
+                        onAddAccount: {
+                            let new = accountStore.addAccount(name: "新账号 \(accountStore.accounts.count + 1)")
+                            accountStore.lastOpenedAccountID = new.id
+                        },
+                        onBestQuota: {
+                            Task { @MainActor in
+                                await switchToBestQuota()
+                            }
+                        },
                         onShowGlobalSettings: { showGlobalSettings = true }
                     )
                     ZStack {
@@ -182,23 +191,12 @@ struct BrowserView: View {
                         accountStore.lastOpenedAccountID = selected.id
                     }
                 },
-                onBestQuota: {
-                    showAccountSheet = false
-                    Task { @MainActor in
-                        await switchToBestQuota()
-                    }
-                },
                 onRequestDelete: { target in
                     pendingAfterSheetDismiss = .delete(target)
                     showAccountSheet = false
                 },
                 onConfigure: { target in
                     pendingAfterSheetDismiss = .configure(target)
-                    showAccountSheet = false
-                },
-                onAddAccount: {
-                    let new = accountStore.addAccount(name: "新账号 \(accountStore.accounts.count + 1)")
-                    accountStore.lastOpenedAccountID = new.id
                     showAccountSheet = false
                 },
                 onShowGlobalSettings: {

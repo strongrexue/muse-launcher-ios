@@ -20,8 +20,9 @@ struct QuotaFailure {
 /// cache): sheet appear, account switch, navigation complete, login-status
 /// change, and a 1-minute foreground timer. Only logged-in accounts are
 /// probed, current account first. A probe is a transient hidden WKWebView
-/// in the same data store as the account (so cookies/login carry over) with
-/// the same proxy config; it loads muse.ai, steps the Usage probe through
+/// in an ephemeral data store that copies only the account's login cookie
+/// (so site state it touches cannot leak into the visible page) with the
+/// same proxy config; it loads muse.ai, steps the Usage probe through
 /// Settings → Usage, parses the dialog text, and is released again.
 @MainActor
 final class QuotaStore: ObservableObject {
@@ -111,14 +112,17 @@ final class QuotaStore: ObservableObject {
         // One probe per account at a time.
         guard activeProbes[account.id] == nil else { return }
 
-        let store = WKWebsiteDataStore(forIdentifier: account.storeID)
-        // Per-account proxy, same rule as the pooled web view: skip when the
-        // user chose "不用代理打开" for this account.
-        if !webViewPool.isProxyBypassed(for: account.id),
-           let proxy = account.proxy, proxy.isValid,
-           let config = WebViewPool.proxyConfiguration(for: proxy, accountID: account.id) {
-            store.proxyConfigurations = [config]
-        }
+        // Isolated store: same login cookie, but a separate localStorage /
+        // IndexedDB from the visible page. The probe's simulated clicks write
+        // UI state (e.g. muse.ai's AI-character panel); sharing the account's
+        // store made the visible page follow that and pop the panel after a
+        // quota sync. Login is cookie-based (`hatch_sess`) and quota text is
+        // read from the dialog DOM, so nothing else needs to carry over.
+        let store = await isolatedProbeStore(for: account)
+        // The await above suspends the MainActor while WebKit copies
+        // cookies. retryUsage can start another probe in that window; re-check
+        // so only one probe per account is ever registered.
+        guard activeProbes[account.id] == nil else { return }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
         // Offscreen but in a live window (see probeHostView): a probe web
@@ -190,6 +194,50 @@ final class QuotaStore: ObservableObject {
             reason: "探针超时",
             detail: lastProbeDetail(state: lastState, detail: lastDetail),
             failedAt: Date())
+    }
+
+    /// An ephemeral store carrying only the account's `hatch_sess` login
+    /// cookie. Login is cookie-based (AccountStore.refreshLoginStatus), and
+    /// quota is read from the Settings → Usage dialog DOM — neither needs
+    /// the account store's localStorage/IndexedDB. Keeping those separate
+    /// stops the probe's simulated clicks from flipping UI state on the
+    /// visible page (muse.ai's AI-character panel popping up after sync).
+    private func isolatedProbeStore(for account: Account) async -> WKWebsiteDataStore {
+        let source = WKWebsiteDataStore(forIdentifier: account.storeID)
+        let isolated = WKWebsiteDataStore.nonPersistent()
+        await copyLoginCookie(from: source, to: isolated)
+        // Per-account proxy, same rule as the pooled web view: skip when the
+        // user chose "不用代理打开" for this account.
+        if !webViewPool.isProxyBypassed(for: account.id),
+           let proxy = account.proxy, proxy.isValid,
+           let config = WebViewPool.proxyConfiguration(for: proxy, accountID: account.id) {
+            isolated.proxyConfigurations = [config]
+        }
+        return isolated
+    }
+
+    /// Copy only `hatch_sess` from the account store into the ephemeral one.
+    /// Both WebKit callbacks run off the MainActor, so all cookie work stays
+    /// inside them and the continuation only carries Void. The bridge is
+    /// @unchecked Sendable: it holds the two data stores across the callbacks
+    /// but is never mutated, and resume happens after every setCookie call.
+    private func copyLoginCookie(from source: WKWebsiteDataStore, to target: WKWebsiteDataStore) async {
+        let bridge = CookieBridge(source: source, target: target)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            bridge.source.httpCookieStore.getAllCookies { cookies in
+                let loginCookies = cookies.filter { $0.name == "hatch_sess" }
+                guard !loginCookies.isEmpty else {
+                    continuation.resume()
+                    return
+                }
+                let group = DispatchGroup()
+                for cookie in loginCookies {
+                    group.enter()
+                    bridge.target.httpCookieStore.setCookie(cookie) { group.leave() }
+                }
+                group.notify(queue: .main) { continuation.resume() }
+            }
+        }
     }
 
     private func waitForLoad(_ waiter: ProbeLoadWaiter, timeoutSeconds: TimeInterval) async -> Bool {
@@ -307,6 +355,15 @@ final class QuotaStore: ObservableObject {
         }
         return candidates.min { score($0) < score($1) }
     }
+}
+
+/// Holds the two data stores across WebKit's cookie callbacks. Both stores
+/// are immutable here; @unchecked Sendable is only needed because the
+/// callbacks are escaping and Swift 6 cannot prove that. See
+/// QuotaStore.copyLoginCookie.
+private struct CookieBridge: @unchecked Sendable {
+    let source: WKWebsiteDataStore
+    let target: WKWebsiteDataStore
 }
 
 /// Waits for one WKWebView navigation to finish (or fail). The probe only

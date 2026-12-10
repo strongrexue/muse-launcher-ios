@@ -8,28 +8,30 @@ import SwiftUI
 /// pages (chat, Spaces, settings, everywhere the web view goes).
 ///
 /// Height is ADAPTIVE, never a fixed number: the bar has no
-/// .frame(height:) anywhere. Its height is the content height (32pt
-/// avatar + 6pt vertical padding on each side) plus the device's
-/// top safe-area inset, which the system supplies per model — notch,
-/// Dynamic Island and Home-button iPhones all differ. The background
-/// extends up behind the status bar via ignoresSafeAreaEdges: .top,
-/// so the total visual height is safeAreaInsets.top + content height,
-/// computed by the system.
+/// .frame(height:) anywhere. It floats as a capsule inside the safe
+/// area — no ignoresSafeArea — so the status bar area stays transparent
+/// and the capsule sits just below it. Its height is the content height
+/// (32pt avatar + 8pt vertical padding on each side) plus the capsule's
+/// own top/bottom spacing; the web page still starts below the capsule
+/// (push-down preserved).
 /// Text uses scalable fonts (.subheadline / .caption2) with a single
 /// line and tail truncation, so wider Dynamic Type sizes and narrower
 /// screens compress the name instead of breaking the layout.
 ///
-/// Contents, lean: current account avatar (tap opens the account
-/// sheet) with green login dot, account name, a small quota pill
-/// (single-bar progress + % text, hidden when there is no quota data
-/// yet; a failed sync shows a tappable retry), and a settings gear
-/// (opens Global Settings). No extra buttons.
-/// Background is transparent (Color.clear) — no frosted glass.
+/// Contents: current account avatar (tap opens the account sheet) with
+/// green login dot, account name, a small quota pill (single-bar progress
+/// + % text, hidden when there is no quota data yet; a failed sync shows
+/// a tappable retry), then on the right Best Quota (bolt.fill), Add
+/// Account (plus.circle) and Global Settings (gearshape) icon buttons.
+/// Rendered as a floating capsule: frosted glass (.ultraThinMaterial),
+/// a hairline stroke and a soft shadow, with spacing around it.
 struct AccountTopBar: View {
     let account: Account
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var quotaStore: QuotaStore
     let onAvatarTap: () -> Void
+    let onAddAccount: () -> Void
+    let onBestQuota: () -> Void
     let onShowGlobalSettings: () -> Void
 
     private var loggedIn: Bool {
@@ -119,6 +121,26 @@ struct AccountTopBar: View {
 
             Spacer()
 
+            Button(action: onBestQuota) {
+                Image(systemName: "bolt.fill")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("最佳额度")
+
+            Button(action: onAddAccount) {
+                Image(systemName: "plus.circle")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("添加账号")
+
             Button(action: onShowGlobalSettings) {
                 Image(systemName: "gearshape")
                     .font(.body)
@@ -129,13 +151,16 @@ struct AccountTopBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("全局设置")
         }
+        // Floating capsule: inner padding = room inside the capsule,
+        // outer padding = space between the capsule and the screen/web
+        // page. No ignoresSafeArea, so it sits below the status bar.
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        // Transparent: no frosted material, the app background shows
-        // through the chrome band. Kept as an explicit clear background
-        // (rather than no background) so ignoresSafeAreaEdges still
-        // extends the band up behind the status bar; the visual height
-        // stays adaptive to each device's safe-area top inset.
-        .background(Color.clear, ignoresSafeAreaEdges: .top)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.1), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 2)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
     }
 }

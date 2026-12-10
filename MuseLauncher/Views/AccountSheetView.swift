@@ -18,10 +18,8 @@ struct AccountSheetView: View {
     @ObservedObject var quotaStore: QuotaStore
     let currentAccountID: UUID
     let onSelect: (Account) -> Void
-    let onBestQuota: () -> Void
     let onRequestDelete: (Account) -> Void
     let onConfigure: (Account) -> Void
-    let onAddAccount: () -> Void
     let onShowGlobalSettings: () -> Void
     let onClose: () -> Void
 
@@ -32,12 +30,6 @@ struct AccountSheetView: View {
 
     private var currentAccount: Account? {
         accountStore.accounts.first { $0.id == currentAccountID }
-    }
-
-    /// The account Best Quota would switch to, or nil when no
-    /// account has quota data yet (the button is then disabled).
-    private var bestQuota: Account? {
-        quotaStore.bestQuotaAccount()
     }
 
     private var filteredAccounts: [Account] {
@@ -108,39 +100,9 @@ struct AccountSheetView: View {
             } else {
                 tasksList
             }
-
-            // Bottom: Best Quota, add account, global settings.
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Button { onBestQuota() } label: {
-                        Label("最佳额度", systemImage: "bolt.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .modifier(GlassButtonCompat())
-                    .frame(height: 44)
-                    .disabled(bestQuota == nil)
-                }
-                if bestQuota == nil {
-                    Text("暂无额度数据（登录后打开账号浮层自动同步）")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Button(action: onAddAccount) {
-                    Label("添加 Muse 账号", systemImage: "plus.circle")
-                        .frame(maxWidth: .infinity)
-                }
-                .modifier(GlassButtonCompat())
-                .frame(height: 44)
-                Button(action: onShowGlobalSettings) {
-                    Label("全局设置", systemImage: "gearshape")
-                        .frame(maxWidth: .infinity)
-                }
-                .modifier(GlassButtonCompat())
-                .frame(height: 44)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
         }
+        // Best Quota / Add Account / Global Settings now live in the
+        // native top bar; this sheet no longer carries bottom entries.
         // No fixed width and no own glass background: a sheet is full
         // width and the presentation's glassSheet() supplies the
         // transparent glass background (the old drawer needed both
