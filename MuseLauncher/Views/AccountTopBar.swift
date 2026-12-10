@@ -100,7 +100,7 @@ struct AccountTopBar: View {
                 .padding(.vertical, 3)
                 .background(UsageQuota.color(for: display.pct).opacity(0.15), in: Capsule())
             } else if quotaFailure != nil {
-                Button { quotaStore.retryUsage(for: account) } label {
+                Button { quotaStore.retryUsage(for: account) } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.caption2)
