@@ -1,26 +1,17 @@
 import SwiftUI
 import WebKit
 
-/// Full-screen browser with a slim native top bar above the web view.
-/// The top bar (avatar + name + quota pill + settings gear) is the
-/// account management entry: tapping the avatar opens the account
-/// sheet. The left drawer is gone (removed 2026-12-10) — the top bar
-/// + sheet is now the only account management UI.
-/// The top bar is app chrome, so it shows on ALL pages (chat, Spaces,
-/// settings, everywhere the web view goes), and it pushes the web page
-/// down below it, so muse.ai's own header (call/gift icons) never
-/// overlaps it.
+/// Full-screen browser. The launcher's own top and bottom bars are gone.
+/// Account management lives in the left glass drawer (swipe right from
+/// the left edge to open).
 /// New account -> https://muse.ai/ (the login page for an empty store).
 /// Existing account -> its last page, restored from `Account.lastURL`.
 ///
-/// Top-bar height is adaptive (see AccountTopBar): content height +
-/// the device's top safe-area inset, no fixed height.
-///
 /// Safe area: the web view does NOT ignore the top safe area. The old
 /// `.ignoresSafeArea()` pushed Muse's own top bar under the iOS status
-/// bar, so the top of the page was cut off. The top bar's glass
-/// background extends behind the status bar; the web view starts
-/// below the bar.
+/// bar, so the top of the page was cut off. The drawer dim layer still
+/// covers the whole screen; the drawer itself sits below the status bar
+/// via its own top padding.
 ///
 /// Switching: one WKWebView per account is kept alive in WebViewPool.
 /// Switching is a show/hide, not a rebuild + reload, so it is instant
@@ -47,24 +38,12 @@ struct BrowserView: View {
         self._poolState = ObservedObject(wrappedValue: webViewPool.state)
     }
 
-    @State private var showAccountSheet = false
-    /// An action the sheet asked for that needs its own presentation
-    /// (config sheet, delete alert, Global Settings sheet). A view
-    /// cannot present a second sheet/alert over the account sheet, so
-    /// the sheet is dismissed first and the action runs from the
-    /// sheet's onDismiss, after the dismissal finishes.
-    @State private var pendingAfterSheetDismiss: PendingSheetAction?
+    @State private var showDrawer = false
     @State private var toast: String?
     @State private var accountToDelete: Account?
     @State private var showDeleteConfirm = false
     @State private var configAccount: Account?
     @State private var showGlobalSettings = false
-
-    private enum PendingSheetAction {
-        case configure(Account)
-        case delete(Account)
-        case showGlobalSettings
-    }
 
     private var account: Account? {
         accountStore.accounts.first { $0.id == accountID }
@@ -73,92 +52,149 @@ struct BrowserView: View {
     var body: some View {
         Group {
             if let account {
-                VStack(spacing: 0) {
-                    AccountTopBar(
+                ZStack(alignment: .leading) {
+                    // Offscreen host for the quota probe web views (see
+                    // ProbeHostView): probe web views must be in a live
+                    // window or WebKit never lays them out.
+                    ProbeHostView(quotaStore: quotaStore)
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                    PooledWebView(
+                        pool: webViewPool,
                         account: account,
-                        accountStore: accountStore,
-                        quotaStore: quotaStore,
-                        onAvatarTap: { showAccountSheet = true },
-                        onAddAccount: {
-                            let new = accountStore.addAccount(name: "新账号 \(accountStore.accounts.count + 1)")
-                            accountStore.lastOpenedAccountID = new.id
-                        },
-                        onBestQuota: {
-                            Task { @MainActor in
-                                await switchToBestQuota()
+                        onURLChange: { id, url in
+                            accountStore.updateLastURL(id, url: url)
+                            taskNotificationCenter.updateCurrentURL(url)
+                            if url.contains("muse.ai") {
+                                accountStore.refreshLoginStatus(for: account)
                             }
                         },
-                        onShowGlobalSettings: { showGlobalSettings = true }
+                        onDownload: { message in showToast(message) }
                     )
-                    ZStack {
-                        // Offscreen host for the quota probe web views (see
-                        // ProbeHostView): probe web views must be in a live
-                        // window or WebKit never lays them out.
-                        ProbeHostView(quotaStore: quotaStore)
-                            .frame(width: 1, height: 1)
-                            .allowsHitTesting(false)
-                        PooledWebView(
-                            pool: webViewPool,
-                            account: account,
-                            onURLChange: { id, url in
-                                accountStore.updateLastURL(id, url: url)
-                                taskNotificationCenter.updateCurrentURL(url)
-                                if url.contains("muse.ai") {
-                                    accountStore.refreshLoginStatus(for: account)
-                                }
-                            },
-                            onDownload: { message in showToast(message) }
-                        )
-                        // No .ignoresSafeArea() here: top safe area is respected.
+                    // No .ignoresSafeArea() here: top safe area is respected.
 
-                        // 主框加载失败时的错误卡片（以前是静默白屏）。 dim 只
-                        // 盖住网页区，不盖顶栏，顶栏照常能点开账号浮层切账号。
-                        if let loadError = poolState.loadError,
-                           poolState.loadErrorAccountID == accountID {
-                            Color.black.opacity(0.35)
-                            VStack(spacing: 14) {
-                                Image(systemName: "wifi.exclamationmark")
-                                    .font(.largeTitle)
+                    // 主框加载失败时的错误卡片（以前是静默白屏）。在抽屉
+                    // 下面，抽屉照常能打开切账号。
+                    if let loadError = poolState.loadError,
+                       poolState.loadErrorAccountID == accountID {
+                        Color.black.opacity(0.25).ignoresSafeArea()
+                        VStack(spacing: 14) {
+                            Image(systemName: "wifi.exclamationmark")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                            Text(loadError)
+                                .font(.subheadline)
+                                .multilineTextAlignment(.center)
+                            if webViewPool.isVPNActive {
+                                Text("当前 VPN 已开启：如果账号配了家里代理，可能是 VPN 出口连不上代理地址。")
+                                    .font(.footnote)
                                     .foregroundStyle(.secondary)
-                                Text(loadError)
-                                    .font(.subheadline)
                                     .multilineTextAlignment(.center)
-                                if webViewPool.isVPNActive {
-                                    Text("当前 VPN 已开启：如果账号配了家里代理，可能是 VPN 出口连不上代理地址。")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.center)
-                                }
-                                Button("重试") {
-                                    webViewPool.reload(for: accountID)
+                            }
+                            Button("重试") {
+                                webViewPool.reload(for: accountID)
+                            }
+                            .modifier(GlassButtonCompat())
+                            if account.proxy != nil {
+                                Button("不用代理打开") {
+                                    webViewPool.bypassProxy(for: accountID)
                                 }
                                 .modifier(GlassButtonCompat())
-                                if account.proxy != nil {
-                                    Button("不用代理打开") {
-                                        webViewPool.bypassProxy(for: accountID)
+                            }
+                            if webViewPool.isVPNActive {
+                                Text("也可以在 Shadowrocket 里加一条直连规则（代理域名 v2.456090.com 走直连），VPN 开着也能走账号自己的代理。")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .padding(24)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                        .padding(.horizontal, 32)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+
+                    // No floating native buttons any more. The + menu Take
+                    // Photo works now that the privacy keys reach the built
+                    // app, and the Muse web composer shows its own mic
+                    // button in the dialog once mic permission is granted
+                    // (verified on device 2026-12-08). The native camera /
+                    // dictation code stays in the repo as a fallback, but
+                    // nothing on screen floats over the web page any more.
+
+                    // Left-edge drag zone: swipe right to open the drawer.
+                    // Muse is a SPA and rarely pushes WK back/forward history,
+                    // so in practice this does not fight web back navigation.
+                    if !showDrawer {
+                        Color.clear
+                            .frame(width: 24)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 12)
+                                    .onEnded { value in
+                                        if value.translation.width > 40 {
+                                            withAnimation(.easeOut(duration: 0.25)) {
+                                                showDrawer = true
+                                            }
+                                        }
                                     }
-                                    .modifier(GlassButtonCompat())
-                                }
-                                if webViewPool.isVPNActive {
-                                    Text("也可以在 Shadowrocket 里加一条直连规则（代理域名 v2.456090.com 走直连），VPN 开着也能走账号自己的代理。")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.center)
+                            )
+                    }
+
+                    if showDrawer {
+                        Color.black.opacity(0.25)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    showDrawer = false
                                 }
                             }
-                            .padding(24)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-                            .padding(.horizontal, 32)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-
-                        // No floating native buttons any more. The + menu Take
-                        // Photo works now that the privacy keys reach the built
-                        // app, and the Muse web composer shows its own mic
-                        // button in the dialog once mic permission is granted
-                        // (verified on device 2026-12-08). The native camera /
-                        // dictation code stays in the repo as a fallback, but
-                        // nothing on screen floats over the web page any more.
+                        AccountDrawerView(
+                            accountStore: accountStore,
+                            settings: settings,
+                            quotaStore: quotaStore,
+                            currentAccountID: accountID,
+                            onSelect: { selected in
+                                showDrawer = false
+                                if selected.id != accountID {
+                                    accountStore.lastOpenedAccountID = selected.id
+                                }
+                            },
+                            onBestQuota: {
+                                Task { @MainActor in
+                                    await switchToBestQuota()
+                                }
+                            },
+                            onRequestDelete: { target in
+                                accountToDelete = target
+                                showDeleteConfirm = true
+                            },
+                            onConfigure: { target in
+                                configAccount = target
+                            },
+                            onAddAccount: {
+                                let new = accountStore.addAccount(name: "新账号 \(accountStore.accounts.count + 1)")
+                                accountStore.lastOpenedAccountID = new.id
+                                showDrawer = false
+                            },
+                            onShowGlobalSettings: { showGlobalSettings = true },
+                            onClose: {
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    showDrawer = false
+                                }
+                            }
+                        )
+                        .gesture(
+                            DragGesture(minimumDistance: 12)
+                                .onEnded { value in
+                                    if value.translation.width < -40 {
+                                        withAnimation(.easeOut(duration: 0.25)) {
+                                            showDrawer = false
+                                        }
+                                    }
+                                }
+                        )
+                        .transition(.move(edge: .leading))
                     }
                 }
             } else {
@@ -166,47 +202,6 @@ struct BrowserView: View {
             }
         }
         .navigationBarHidden(true)
-        .sheet(isPresented: $showAccountSheet, onDismiss: {
-            switch pendingAfterSheetDismiss {
-            case .configure(let target):
-                configAccount = target
-            case .delete(let target):
-                accountToDelete = target
-                showDeleteConfirm = true
-            case .showGlobalSettings:
-                showGlobalSettings = true
-            case nil:
-                break
-            }
-            pendingAfterSheetDismiss = nil
-        }) {
-            AccountSheetView(
-                accountStore: accountStore,
-                settings: settings,
-                quotaStore: quotaStore,
-                currentAccountID: accountID,
-                onSelect: { selected in
-                    showAccountSheet = false
-                    if selected.id != accountID {
-                        accountStore.lastOpenedAccountID = selected.id
-                    }
-                },
-                onRequestDelete: { target in
-                    pendingAfterSheetDismiss = .delete(target)
-                    showAccountSheet = false
-                },
-                onConfigure: { target in
-                    pendingAfterSheetDismiss = .configure(target)
-                    showAccountSheet = false
-                },
-                onShowGlobalSettings: {
-                    pendingAfterSheetDismiss = .showGlobalSettings
-                    showAccountSheet = false
-                },
-                onClose: { showAccountSheet = false }
-            )
-            .glassSheet()
-        }
         .sheet(item: $configAccount) { target in
             NavigationStack {
                 AccountConfigView(accountStore: accountStore, account: target)

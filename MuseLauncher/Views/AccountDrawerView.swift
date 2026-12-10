@@ -1,35 +1,50 @@
 import SwiftUI
 
-/// Account sheet, opened by tapping the avatar in the native top bar.
-/// Replaces the old left drawer (removed 2026-12-10): same content,
-/// presented as a Liquid Glass modal sheet instead of a side panel.
-/// iOS Liquid Glass style: transparent glass via the presentation's
-/// glassSheet(), segmented Accounts/Tasks control — not a copy of
-/// Android's blue pill tabs and three-icons-per-row layout.
-/// Full width (a sheet, not a fixed-width drawer). No back/forward/
-/// refresh/address row: every page is fixed to muse.ai. No separate
-/// Task Board button at the bottom: it duplicated the Tasks tab.
+/// Left drawer, opened by swiping right from the left edge.
+/// iOS Liquid Glass style: frosted material, large rounded right corners,
+/// segmented Accounts/Tasks control — not a copy of Android's blue pill
+/// tabs and three-icons-per-row layout.
+/// Adaptive width: 72% of the screen, clamped to 260-320pt. 78% was
+/// still too wide on iPhone 12 (304pt). iPhone 12 -> ~281pt,
+/// Pro Max (430pt) -> ~310pt, iPad -> 320pt.
+/// No back/forward/refresh/address row: every page is
+/// fixed to muse.ai, Android has no such row either. No separate Task Board
+/// button at the bottom: it duplicated the Tasks tab.
 /// One row = avatar + name + login dot / tags + chevron. Tap to switch,
 /// swipe left to delete, chevron / long-press for config (avatar, name,
 /// tags, proxy).
-struct AccountSheetView: View {
+struct AccountDrawerView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var settings: AppSettings
     @ObservedObject var quotaStore: QuotaStore
     let currentAccountID: UUID
     let onSelect: (Account) -> Void
+    let onBestQuota: () -> Void
     let onRequestDelete: (Account) -> Void
     let onConfigure: (Account) -> Void
+    let onAddAccount: () -> Void
     let onShowGlobalSettings: () -> Void
     let onClose: () -> Void
 
-    @State private var tab: SheetTab = .accounts
+    @State private var tab: DrawerTab = .accounts
     @State private var searchText = ""
 
-    enum SheetTab { case accounts, tasks }
+    enum DrawerTab { case accounts, tasks }
+
+    /// Adaptive drawer width, see the header comment.
+    static var drawerWidth: CGFloat {
+        let screenWidth = UIScreen.main.bounds.width
+        return min(max(screenWidth * 0.72, 260), 320)
+    }
 
     private var currentAccount: Account? {
         accountStore.accounts.first { $0.id == currentAccountID }
+    }
+
+    /// The account Best Quota would switch to, or nil when no
+    /// account has quota data yet (the button is then disabled).
+    private var bestQuota: Account? {
+        quotaStore.bestQuotaAccount()
     }
 
     private var filteredAccounts: [Account] {
@@ -65,15 +80,18 @@ struct AccountSheetView: View {
                 }
                 .modifier(GlassButtonCompat())
                 .frame(width: 40, height: 40)
-                Button("完成", action: onClose)
-                    .modifier(GlassButtonCompat())
+                Button(action: onClose) {
+                    Image(systemName: "chevron.left")
+                }
+                .modifier(GlassButtonCompat())
+                .frame(width: 40, height: 40)
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
 
-            Picker("账号管理", selection: $tab) {
-                Text("账号").tag(SheetTab.accounts)
-                Text("任务").tag(SheetTab.tasks)
+            Picker("抽屉", selection: $tab) {
+                Text("账号").tag(DrawerTab.accounts)
+                Text("任务").tag(DrawerTab.tasks)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
@@ -100,14 +118,40 @@ struct AccountSheetView: View {
             } else {
                 tasksList
             }
+
+            // Bottom: Best Quota, add account, global settings.
+            VStack(spacing: 8) {
+                Button { onBestQuota() } label: {
+                    Label("最佳额度", systemImage: "bolt.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .modifier(GlassButtonCompat())
+                .frame(height: 44)
+                .disabled(bestQuota == nil)
+                if bestQuota == nil {
+                    Text("暂无额度数据（登录后打开抽屉自动同步）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Button(action: onAddAccount) {
+                    Label("添加 Muse 账号", systemImage: "plus.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .modifier(GlassButtonCompat())
+                .frame(height: 44)
+                Button(action: onShowGlobalSettings) {
+                    Label("全局设置", systemImage: "gearshape")
+                        .frame(maxWidth: .infinity)
+                }
+                .modifier(GlassButtonCompat())
+                .frame(height: 44)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
-        // Best Quota / Add Account / Global Settings now live in the
-        // native top bar; this sheet no longer carries bottom entries.
-        // No fixed width and no own glass background: a sheet is full
-        // width and the presentation's glassSheet() supplies the
-        // transparent glass background (the old drawer needed both
-        // because it was a side panel). The Lists inside already use
-        // transparent rows.
+        .frame(width: AccountDrawerView.drawerWidth)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .onAppear {
             accountStore.refreshAllLoginStatus()
             quotaStore.refreshStaleUsage()
