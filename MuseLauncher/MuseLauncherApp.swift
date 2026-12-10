@@ -48,7 +48,10 @@ struct MuseLauncherApp: App {
                 quotaStore: quotaStore,
                 taskNotificationCenter: taskNotificationCenter
             )
-            .preferredColorScheme(settings.colorScheme)
+            // Theme is applied to the window in AppSettings.applyAppearance()
+            // (see the bug note there). didSet does not fire during init, so
+            // apply the persisted theme once the window is up.
+            .onAppear { settings.applyAppearance() }
         }
     }
 }

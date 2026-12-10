@@ -289,17 +289,6 @@ final class WebViewPool: ObservableObject {
     /// switches: on when either is enabled.
     private var taskProbeEnabled = false
 
-    /// Pending Continue handoff: context exported from the account the
-    /// user switched away from, waiting for the target account's page to
-    /// load so it can be pre-filled into the composer. Set by the old
-    /// BrowserView before switching; consumed (and cleared) by the
-    /// target's BrowserView on appear. The old view is replaced by the
-    /// switch, so the handoff state has to live here, not in a view.
-    var pendingHandoff: (accountID: UUID, context: String)?
-    /// A one-line notice for the target account's view (e.g. the export
-    /// found no context to carry). Same lifecycle as pendingHandoff.
-    var pendingNotice: (accountID: UUID, message: String)?
-
     /// Turn the task probe on or off for all pooled web views (mirrors
     /// setAutoApprove). The per-page script is (re)started on the next
     /// navigation completion. Enabling it on an already-loaded view also
@@ -346,33 +335,6 @@ final class WebViewPool: ObservableObject {
     /// just bypassed.
     func isProxyBypassed(for accountID: UUID) -> Bool {
         proxyBypassedAccounts.contains(accountID)
-    }
-
-    /// The pooled web view for an account, if one has been created. Used
-    /// by Continue: the source account's page is only read when it has
-    /// already been opened at least once.
-    func webViewIfExists(for accountID: UUID) -> WKWebView? {
-        webViews[accountID]
-    }
-
-    /// Export the current account's recent conversation (Continue
-    /// handoff). Runs the export JS, then builds the compact handoff text
-    /// (last 8 messages, capped). Returns nil when the page is not a chat
-    /// or the export found nothing.
-    func exportConversation(from accountID: UUID) async -> String? {
-        guard let webView = webViews[accountID] else { return nil }
-        guard let raw = try? await webView.evaluateJavaScript(TaskProbe.exportConversationJs) as? String,
-              !raw.isEmpty else { return nil }
-        return TaskProbe.handoffText(fromExportJSON: raw)
-    }
-
-    /// Inject a pre-filled message into an account's composer (Continue
-    /// handoff). Returns true when the page reported the composer was set.
-    func injectComposer(text: String, into accountID: UUID) async -> Bool {
-        guard let webView = webViews[accountID] else { return false }
-        let script = TaskProbe.buildInjectComposerJs(text: text)
-        let result = try? await webView.evaluateJavaScript(script)
-        return TaskProbe.parseInjectResult(result)
     }
 
     private func runAutoApprove() {

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// Global settings. Mirrors the Android v1.5.19-pmo1 global settings page
 /// where iOS can honestly do it; iOS-only limits are noted in the UI, not
@@ -39,7 +40,10 @@ enum AppLanguage: String, Codable, CaseIterable {
 @MainActor
 final class AppSettings: ObservableObject {
     @Published var theme: AppTheme {
-        didSet { save() }
+        didSet {
+            save()
+            applyAppearance()
+        }
     }
     @Published var language: AppLanguage {
         didSet { save() }
@@ -91,11 +95,25 @@ final class AppSettings: ObservableObject {
         defaults.set(notificationPermissionRequested, forKey: prefix + "notificationPermissionRequested")
     }
 
-    var colorScheme: ColorScheme? {
+    /// Apply the theme to every window directly. SwiftUI's `.preferredColorScheme`
+    /// has a long-standing bug: switching it from a concrete value (.light/.dark)
+    /// back to nil (.system) does not refresh the interface — the app stays on
+    /// the old scheme until relaunch. Setting `overrideUserInterfaceStyle` on
+    /// the window avoids that entirely: `.unspecified` hands control back to
+    /// the system and follows its day/night changes live, while sheets and
+    /// hosted web views inherit the window's style.
+    func applyAppearance() {
+        let style: UIUserInterfaceStyle
         switch theme {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
+        case .system: style = .unspecified
+        case .light: style = .light
+        case .dark: style = .dark
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                window.overrideUserInterfaceStyle = style
+            }
         }
     }
 }

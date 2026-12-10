@@ -11,21 +11,20 @@ import SwiftUI
 /// .frame(height:) anywhere. Its height is the content height (32pt
 /// avatar + 6pt vertical padding on each side) plus the device's
 /// top safe-area inset, which the system supplies per model — notch,
-/// Dynamic Island and Home-button iPhones all differ, and the glass
-/// background extends up behind the status bar via
-/// ignoresSafeAreaEdges: .top, so the total visual height is
-/// safeAreaInsets.top + content height, computed by the system.
+/// Dynamic Island and Home-button iPhones all differ. The background
+/// extends up behind the status bar via ignoresSafeAreaEdges: .top,
+/// so the total visual height is safeAreaInsets.top + content height,
+/// computed by the system.
 /// Text uses scalable fonts (.subheadline / .caption2) with a single
 /// line and tail truncation, so wider Dynamic Type sizes and narrower
 /// screens compress the name instead of breaking the layout.
 ///
 /// Contents, lean: current account avatar (tap opens the account
 /// sheet) with green login dot, account name, a small quota pill
-/// (the single-bar % text, hidden when there is no quota data yet),
-/// and a settings gear (opens Global Settings). No extra buttons.
-/// Glass follows the repo's existing pattern (.ultraThinMaterial,
-/// same as the drawer used); there is no GlassConfig type in this
-/// codebase.
+/// (single-bar progress + % text, hidden when there is no quota data
+/// yet; a failed sync shows a tappable retry), and a settings gear
+/// (opens Global Settings). No extra buttons.
+/// Background is transparent (Color.clear) — no frosted glass.
 struct AccountTopBar: View {
     let account: Account
     @ObservedObject var accountStore: AccountStore
@@ -45,6 +44,14 @@ struct AccountTopBar: View {
         guard loggedIn,
               let snapshot = quotaStore.snapshots[account.id] else { return nil }
         return snapshot.barDisplay
+    }
+
+    /// A failed sync with no usable snapshot: show a tappable retry in
+    /// the pill slot instead of hiding the quota entirely. Mirrors the
+    /// sheet row — retryUsage bypasses the 3-minute failure throttle.
+    private var quotaFailure: QuotaFailure? {
+        guard loggedIn, quotaDisplay == nil else { return nil }
+        return quotaStore.failures[account.id]
     }
 
     var body: some View {
@@ -71,13 +78,43 @@ struct AccountTopBar: View {
                 .truncationMode(.tail)
 
             if let display = quotaDisplay {
-                Text(display.label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    // Compact quota bar: same fill rule/colour as the sheet
+                    // row, fixed width so it stays tiny in the lean top bar.
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.secondary.opacity(0.2))
+                            Capsule()
+                                .fill(UsageQuota.color(for: display.pct))
+                                .frame(width: max(geo.size.width * CGFloat(display.pct) / 100,
+                                                  display.pct > 0 ? 2 : 0))
+                        }
+                    }
+                    .frame(width: 36, height: 4)
+                    Text(display.label)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(UsageQuota.color(for: display.pct).opacity(0.15), in: Capsule())
+            } else if quotaFailure != nil {
+                Button { quotaStore.retryUsage(for: account) } label {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.caption2)
+                        Text("额度同步失败 · 点按重试")
+                            .font(.caption2)
+                            .lineLimit(1)
+                    }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(UsageQuota.color(for: display.pct).opacity(0.15), in: Capsule())
+                    .foregroundStyle(.orange)
+                    .background(Color.orange.opacity(0.15), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("额度同步失败，点按重试")
             }
 
             Spacer()
@@ -94,10 +131,11 @@ struct AccountTopBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        // Glass extends up behind the status bar; the content stays
-        // below it (this VStack is inside the safe area). The
-        // background's top edge is the screen edge, so the visual
-        // height adapts to each device's safe-area top inset.
-        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
+        // Transparent: no frosted material, the app background shows
+        // through the chrome band. Kept as an explicit clear background
+        // (rather than no background) so ignoresSafeAreaEdges still
+        // extends the band up behind the status bar; the visual height
+        // stays adaptive to each device's safe-area top inset.
+        .background(Color.clear, ignoresSafeAreaEdges: .top)
     }
 }

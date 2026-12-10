@@ -3,7 +3,7 @@ import SwiftUI
 /// Account sheet, opened by tapping the avatar in the native top bar.
 /// Replaces the old left drawer (removed 2026-12-10): same content,
 /// presented as a Liquid Glass modal sheet instead of a side panel.
-/// iOS Liquid Glass style: frosted material via the presentation's
+/// iOS Liquid Glass style: transparent glass via the presentation's
 /// glassSheet(), segmented Accounts/Tasks control — not a copy of
 /// Android's blue pill tabs and three-icons-per-row layout.
 /// Full width (a sheet, not a fixed-width drawer). No back/forward/
@@ -18,7 +18,7 @@ struct AccountSheetView: View {
     @ObservedObject var quotaStore: QuotaStore
     let currentAccountID: UUID
     let onSelect: (Account) -> Void
-    let onBestQuota: (Bool) -> Void
+    let onBestQuota: () -> Void
     let onRequestDelete: (Account) -> Void
     let onConfigure: (Account) -> Void
     let onAddAccount: () -> Void
@@ -34,8 +34,8 @@ struct AccountSheetView: View {
         accountStore.accounts.first { $0.id == currentAccountID }
     }
 
-    /// The account Best Quota / Continue would switch to, or nil when no
-    /// account has quota data yet (the buttons are then disabled).
+    /// The account Best Quota would switch to, or nil when no
+    /// account has quota data yet (the button is then disabled).
     private var bestQuota: Account? {
         quotaStore.bestQuotaAccount()
     }
@@ -109,18 +109,11 @@ struct AccountSheetView: View {
                 tasksList
             }
 
-            // Bottom: Best Quota / Continue, add account, global settings.
+            // Bottom: Best Quota, add account, global settings.
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    Button { onBestQuota(false) } label: {
+                    Button { onBestQuota() } label: {
                         Label("最佳额度", systemImage: "bolt.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .modifier(GlassButtonCompat())
-                    .frame(height: 44)
-                    .disabled(bestQuota == nil)
-                    Button { onBestQuota(true) } label: {
-                        Label("继续对话", systemImage: "arrow.right.circle")
                             .frame(maxWidth: .infinity)
                     }
                     .modifier(GlassButtonCompat())
@@ -149,9 +142,10 @@ struct AccountSheetView: View {
             .padding(.vertical, 12)
         }
         // No fixed width and no own glass background: a sheet is full
-        // width and the presentation's glassSheet() supplies the frosted
-        // material (the old drawer needed both because it was a side
-        // panel). The Lists inside already use transparent rows.
+        // width and the presentation's glassSheet() supplies the
+        // transparent glass background (the old drawer needed both
+        // because it was a side panel). The Lists inside already use
+        // transparent rows.
         .onAppear {
             accountStore.refreshAllLoginStatus()
             quotaStore.refreshStaleUsage()
