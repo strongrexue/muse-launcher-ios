@@ -8,6 +8,7 @@ struct MuseLauncherApp: App {
     @StateObject private var webViewPool: WebViewPool
     @StateObject private var quotaStore: QuotaStore
     @StateObject private var taskNotificationCenter: TaskNotificationCenter
+    @StateObject private var taskBoard = TaskBoardStore()
 
     init() {
         let store = AccountStore()
@@ -15,11 +16,13 @@ struct MuseLauncherApp: App {
         let pool = WebViewPool()
         let quotas = QuotaStore(accountStore: store, webViewPool: pool)
         let center = TaskNotificationCenter(settings: prefs, accountStore: store)
+        let board = TaskBoardStore()
         _accountStore = StateObject(wrappedValue: store)
         _settings = StateObject(wrappedValue: prefs)
         _webViewPool = StateObject(wrappedValue: pool)
         _quotaStore = StateObject(wrappedValue: quotas)
         _taskNotificationCenter = StateObject(wrappedValue: center)
+        _taskBoard = StateObject(wrappedValue: board)
 
         // Notification tap opens the tapped account; foreground banners
         // are enabled in the center's willPresent (iOS suppresses them
@@ -29,6 +32,7 @@ struct MuseLauncherApp: App {
         pool.onTaskEvent = { accountID, event in
             Task { @MainActor in
                 await center.handleTaskEvent(accountID: accountID, event: event)
+                board.apply(accountID: accountID, event: event)
             }
         }
 
@@ -48,6 +52,7 @@ struct MuseLauncherApp: App {
                 quotaStore: quotaStore,
                 taskNotificationCenter: taskNotificationCenter
             )
+            .environmentObject(taskBoard)
             // Theme is applied to the window in AppSettings.applyAppearance()
             // (see the bug note there). didSet does not fire during init, so
             // apply the persisted theme once the window is up.

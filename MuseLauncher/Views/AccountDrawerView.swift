@@ -17,6 +17,7 @@ struct AccountDrawerView: View {
     @ObservedObject var accountStore: AccountStore
     @ObservedObject var settings: AppSettings
     @ObservedObject var quotaStore: QuotaStore
+    @EnvironmentObject var taskBoard: TaskBoardStore
     let currentAccountID: UUID
     let onSelect: (Account) -> Void
     let onBestQuota: () -> Void
@@ -305,21 +306,93 @@ struct AccountDrawerView: View {
         }
     }
 
+    private var lastUpdatedText: String {
+        guard let at = taskBoard.lastUpdatedAt else { return "等待任务事件…" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return "最后更新于 \(formatter.string(from: at))"
+    }
+
+    private func statusBadge(_ status: TaskBoardStore.Status) -> some View {
+        let label: String
+        let color: Color
+        switch status {
+        case .running:
+            label = "进行中"
+            color = .blue
+        case .review:
+            label = "待审核"
+            color = .orange
+        case .done:
+            label = "已完成"
+            color = .green
+        }
+        return Text(label)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.15), in: Capsule())
+    }
+
+    private func accountName(for id: UUID) -> String {
+        accountStore.accounts.first { $0.id == id }?.name ?? "已移除账号"
+    }
+
     @ViewBuilder
     private var tasksList: some View {
         // Glass list: every row transparent, see glassListRow().
         List {
             if settings.taskPanelEnabled {
                 Section("跨账号简报（前台版）") {
-                    ForEach(accountStore.accounts) { account in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(account.name).font(.headline)
-                            Text(account.lastURL ?? "还没有打开过页面")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                    Text(lastUpdatedText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .glassListRow()
+                    if taskBoard.cards.isEmpty {
+                        Text("暂无进行中的任务（前台轮询中）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .glassListRow()
+                    } else {
+                        ForEach(taskBoard.cards) { card in
+                            HStack(alignment: .top, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        statusBadge(card.status)
+                                        Text(accountName(for: card.accountID))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Text(card.title.isEmpty ? "未命名任务" : card.title)
+                                        .font(.headline)
+                                        .lineLimit(2)
+                                    Text(card.summary.isEmpty ? "暂无摘要" : card.summary)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                Spacer(minLength: 0)
+                                Button {
+                                    taskBoard.remove(card.id)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                // Consume the tap here so the row's onTapGesture
+                                // does not switch accounts when removing a card.
+                                .onTapGesture {}
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard let account = accountStore.accounts.first(where: { $0.id == card.accountID }) else { return }
+                                onSelect(account)
+                                onClose()
+                            }
+                            .glassListRow()
+                        }
                     }
                 }
                 Text("iOS 上只在前台轮询，后台账号不更新；任务完成提示音同理。")
@@ -333,7 +406,7 @@ struct AccountDrawerView: View {
                     Button("去全局设置开启") { onShowGlobalSettings() }
                         .glassListRow()
                 } footer: {
-                    Text("实时汇总各账号进行中 / 待审核 / 已完成对话，点击卡片直达并移除。")
+                    Text("开启后显示各账号进行中/待审核/已完成任务，点击卡片直达账号。")
                 }
             }
         }

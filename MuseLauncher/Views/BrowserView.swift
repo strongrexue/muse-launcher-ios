@@ -239,7 +239,7 @@ struct BrowserView: View {
         .onAppear {
             accountStore.refreshAllLoginStatus()
             webViewPool.setAutoApprove(level: settings.autoApproveLevel, currentAccountID: accountID)
-            webViewPool.setTaskProbe(enabled: settings.systemNotificationsEnabled || settings.taskCompleteSoundEnabled)
+            webViewPool.setTaskProbe(enabled: settings.systemNotificationsEnabled || settings.taskCompleteSoundEnabled || settings.taskPanelEnabled)
             taskNotificationCenter.setCurrentAccount(accountID, url: account?.lastURL ?? "")
             quotaStore.startRefreshTimer()
             quotaStore.refreshStaleUsage()
@@ -248,11 +248,14 @@ struct BrowserView: View {
             webViewPool.setAutoApprove(level: level, currentAccountID: accountID)
         }
         .onChange(of: settings.systemNotificationsEnabled) { _, enabled in
-            webViewPool.setTaskProbe(enabled: enabled || settings.taskCompleteSoundEnabled)
+            webViewPool.setTaskProbe(enabled: enabled || settings.taskCompleteSoundEnabled || settings.taskPanelEnabled)
             if !enabled { taskNotificationCenter.cancelAll() }
         }
         .onChange(of: settings.taskCompleteSoundEnabled) { _, _ in
-            webViewPool.setTaskProbe(enabled: settings.systemNotificationsEnabled || settings.taskCompleteSoundEnabled)
+            webViewPool.setTaskProbe(enabled: settings.systemNotificationsEnabled || settings.taskCompleteSoundEnabled || settings.taskPanelEnabled)
+        }
+        .onChange(of: settings.taskPanelEnabled) { _, _ in
+            webViewPool.setTaskProbe(enabled: settings.systemNotificationsEnabled || settings.taskCompleteSoundEnabled || settings.taskPanelEnabled)
         }
         .onChange(of: accountID) { _, id in
             webViewPool.setAutoApprove(level: settings.autoApproveLevel, currentAccountID: id)
