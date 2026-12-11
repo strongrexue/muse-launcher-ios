@@ -59,37 +59,42 @@ struct AccountDrawerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header: current account, theme toggle, close.
-            HStack(spacing: 8) {
-                if let account = currentAccount {
-                    AvatarView(account: account, size: 36)
-                    VStack(alignment: .leading, spacing: 0) {
+            // Header: the account name owns a full row; the count/theme/
+            // close controls sit on the row below so long names are not
+            // squeezed by "n accounts · isolated" or the two buttons.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    if let account = currentAccount {
+                        AvatarView(account: account, size: 36)
                         Text(account.name)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                        Text("\(accountStore.accounts.count) 账号·隔离")
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    if currentAccount != nil {
+                        Text("\(accountStore.accounts.count) 个账号 · 相互隔离")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                } else {
                     Spacer(minLength: 0)
+                    Button {
+                        settings.theme = settings.theme == .dark ? .light : .dark
+                    } label: {
+                        Image(systemName: settings.theme == .dark ? "sun.max.fill" : "moon.fill")
+                    }
+                    .modifier(GlassButtonCompat())
+                    .frame(width: 28, height: 28)
+                    Button(action: onClose) {
+                        Image(systemName: "chevron.left")
+                    }
+                    .modifier(GlassButtonCompat())
+                    .frame(width: 28, height: 28)
                 }
-                Button {
-                    settings.theme = settings.theme == .dark ? .light : .dark
-                } label: {
-                    Image(systemName: settings.theme == .dark ? "sun.max.fill" : "moon.fill")
-                }
-                .modifier(GlassButtonCompat())
-                .frame(width: 32, height: 32)
-                Button(action: onClose) {
-                    Image(systemName: "chevron.left")
-                }
-                .modifier(GlassButtonCompat())
-                .frame(width: 32, height: 32)
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
