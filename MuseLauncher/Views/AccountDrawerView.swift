@@ -120,32 +120,30 @@ struct AccountDrawerView: View {
                 tasksList
             }
 
-            // Bottom: Best Quota, add account, global settings.
-            VStack(spacing: 8) {
+            // Bottom: icon-only row (best quota / add / settings), matching
+            // the compact icon strip the top bar used to have.
+            HStack(spacing: 10) {
                 Button { onBestQuota() } label: {
-                    Label("最佳额度", systemImage: "bolt.fill")
-                        .frame(maxWidth: .infinity)
+                    Image(systemName: "bolt.fill")
                 }
                 .modifier(GlassButtonCompat())
-                .frame(height: 44)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .disabled(bestQuota == nil)
-                if bestQuota == nil {
-                    Text("暂无额度数据（登录后打开抽屉自动同步）")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                .accessibilityLabel(bestQuota == nil ? "暂无额度数据（登录后打开抽屉自动同步）" : "切换到最佳额度账号")
+
                 Button(action: onAddAccount) {
-                    Label("添加 Muse 账号", systemImage: "plus.circle")
-                        .frame(maxWidth: .infinity)
+                    Image(systemName: "plus.circle")
                 }
                 .modifier(GlassButtonCompat())
-                .frame(height: 44)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityLabel("添加 Muse 账号")
+
                 Button(action: onShowGlobalSettings) {
-                    Label("全局设置", systemImage: "gearshape")
-                        .frame(maxWidth: .infinity)
+                    Image(systemName: "gearshape")
                 }
                 .modifier(GlassButtonCompat())
-                .frame(height: 44)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityLabel("全局设置")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
