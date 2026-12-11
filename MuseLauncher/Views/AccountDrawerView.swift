@@ -60,32 +60,36 @@ struct AccountDrawerView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Header: current account, theme toggle, close.
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 if let account = currentAccount {
-                    AvatarView(account: account, size: 52)
-                    VStack(alignment: .leading, spacing: 2) {
+                    AvatarView(account: account, size: 36)
+                    VStack(alignment: .leading, spacing: 0) {
                         Text(account.name)
-                            .font(.title3)
-                            .fontWeight(.semibold)
+                            .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
-                        Text("\(accountStore.accounts.count) 个账号 · 相互隔离")
-                            .font(.caption)
+                            .minimumScaleFactor(0.8)
+                        Text("\(accountStore.accounts.count) 账号·隔离")
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Spacer(minLength: 0)
                 }
-                Spacer()
                 Button {
                     settings.theme = settings.theme == .dark ? .light : .dark
                 } label: {
                     Image(systemName: settings.theme == .dark ? "sun.max.fill" : "moon.fill")
                 }
                 .modifier(GlassButtonCompat())
-                .frame(width: 40, height: 40)
+                .frame(width: 32, height: 32)
                 Button(action: onClose) {
                     Image(systemName: "chevron.left")
                 }
                 .modifier(GlassButtonCompat())
-                .frame(width: 40, height: 40)
+                .frame(width: 32, height: 32)
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
@@ -228,11 +232,11 @@ struct AccountDrawerView: View {
         .scrollContentBackground(.hidden)
     }
 
-    /// One quota bar at the bottom of the row (Muse Switcher single-bar
-    /// rule: normally the base used %, flipping to the extra used % only
-    /// when base is full — see UsageQuotaSnapshot.barDisplay). Logged-out:
-    /// "未登录", no bar. No data yet: syncing placeholder (45% width) +
-    /// "同步额度中…". A snapshot with no usable percent: "额度未知".
+    /// Two quota bars at the bottom of the row: weekly base and permanent
+    /// top-up (Muse Switcher single-bar rule for the base — see
+    /// UsageQuotaSnapshot.barDisplay). Logged-out: "未登录", no bar.
+    /// No data yet: syncing placeholder (45% width) + "同步额度中…".
+    /// A snapshot with no usable percent: "额度未知".
     @ViewBuilder
     private func quotaBar(for account: Account, loggedIn: Bool) -> some View {
         if !loggedIn {
@@ -241,21 +245,12 @@ struct AccountDrawerView: View {
                 .foregroundStyle(.secondary)
         } else if let snapshot = quotaStore.snapshots[account.id],
                   let display = snapshot.barDisplay {
-            HStack(spacing: 6) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.secondary.opacity(0.2))
-                        Capsule()
-                            .fill(UsageQuota.color(for: display.pct))
-                            .frame(width: max(geo.size.width * CGFloat(display.pct) / 100,
-                                              display.pct > 0 ? 3 : 0))
-                    }
+            VStack(alignment: .leading, spacing: 3) {
+                quotaLine(label: display.label, pct: display.pct, color: UsageQuota.color(for: display.pct))
+                if let extra = snapshot.extraQuotaLabel {
+                    quotaLine(label: extra, pct: snapshot.topupUsedPct.map { Int($0.rounded()) } ?? 0,
+                              color: snapshot.topupUsedPct.map { UsageQuota.color(for: Int($0.rounded())) } ?? .blue)
                 }
-                .frame(height: 3)
-                Text(display.label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
         } else if quotaStore.snapshots[account.id] != nil {
             Text("额度未知")
@@ -301,6 +296,25 @@ struct AccountDrawerView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func quotaLine(label: String, pct: Int, color: Color) -> some View {
+        HStack(spacing: 6) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.2))
+                    Capsule()
+                        .fill(color)
+                        .frame(width: max(geo.size.width * CGFloat(pct) / 100,
+                                          pct > 0 ? 3 : 0))
+                }
+            }
+            .frame(height: 3)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
     }
 

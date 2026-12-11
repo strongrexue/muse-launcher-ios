@@ -45,6 +45,25 @@ struct UsageQuotaSnapshot {
         }
         return nil
     }
+
+    /// The never-resetting allowance (top-up / unlimited plan), shown next
+    /// to the weekly bar so the "no weekly reset" quota is visible instead
+    /// of only the base progress bar. nil when there is nothing to show.
+    var extraQuotaLabel: String? {
+        if let plan,
+           plan.range(of: "无限", options: .caseInsensitive) != nil
+            || plan.range(of: "unlimited", options: .caseInsensitive) != nil {
+            return "总额度不限"
+        }
+        if let left = topupLeftLabel, !left.isEmpty {
+            let compact = UsageQuota.compactTopUpAmount(left)
+            return compact.isEmpty ? "有永久额度" : "永久剩 \(compact)"
+        }
+        if let topup = topupUsedPct {
+            return "永久已用 \(Int(topup.rounded()))%"
+        }
+        return nil
+    }
 }
 
 /// Progress-bar color band: unknown (no data) / normal (blue) /
@@ -124,6 +143,15 @@ enum UsageQuota {
     // so the "(1B tokens left)" inside the weekly line is not mistaken for
     // the top-up label and does not steal the weekly percent.
     private static let topupFallbackLabel = makeRegex(#"^\s*(?:credits?|剩余\s*tokens?|剩餘\s*tokens?|还剩\s*tokens?|還剩\s*tokens?)(?:\s|:|：|$)"#, caseInsensitive: true)
+    private static let compactAmountNumber = makeRegex(#"(\d[\d,.]*\s*[BMK]?)"#, caseInsensitive: true)
+
+    /// Shorten a remaining-top-up label ("剩余 30B tokens", "1B tokens
+    /// left") to just the amount ("30B", "1B") for the inline quota chip.
+    static func compactTopUpAmount(_ label: String) -> String {
+        guard let match = firstMatch(compactAmountNumber, in: label),
+              let amount = group(match, 1, in: label) else { return "" }
+        return amount.trimmingCharacters(in: .whitespaces)
+    }
 
     private static func makeRegex(_ pattern: String, caseInsensitive: Bool = false) -> NSRegularExpression {
         let options: NSRegularExpression.Options = caseInsensitive ? .caseInsensitive : []
