@@ -237,11 +237,11 @@ struct AccountDrawerView: View {
         .scrollContentBackground(.hidden)
     }
 
-    /// Two quota bars at the bottom of the row: weekly base and permanent
-    /// top-up (Muse Switcher single-bar rule for the base — see
-    /// UsageQuotaSnapshot.barDisplay). Logged-out: "未登录", no bar.
-    /// No data yet: syncing placeholder (45% width) + "同步额度中…".
-    /// A snapshot with no usable percent: "额度未知".
+    /// Two fixed-width quota bars at the bottom of the row: weekly (周,
+    /// Muse Switcher single-bar rule — see UsageQuotaSnapshot.barDisplay)
+    /// and permanent top-up (永). Logged out: "未登录", no bar.
+    /// No data yet: syncing placeholder + "同步额度中…". A snapshot with
+    /// no usable percent: "额度未知".
     @ViewBuilder
     private func quotaBar(for account: Account, loggedIn: Bool) -> some View {
         if !loggedIn {
@@ -251,10 +251,13 @@ struct AccountDrawerView: View {
         } else if let snapshot = quotaStore.snapshots[account.id],
                   let display = snapshot.barDisplay {
             VStack(alignment: .leading, spacing: 3) {
-                quotaLine(label: display.label, pct: display.pct, color: UsageQuota.color(for: display.pct))
+                quotaLine(tag: "周", label: "已用\(display.pct)%", pct: display.pct,
+                          color: UsageQuota.color(for: display.pct))
                 if let extra = snapshot.extraQuotaLabel {
-                    quotaLine(label: extra, pct: snapshot.topupUsedPct.map { Int($0.rounded()) } ?? 0,
-                              color: snapshot.topupUsedPct.map { UsageQuota.color(for: Int($0.rounded())) } ?? .blue)
+                    let pct = snapshot.topupUsedPct.map { Int($0.rounded()) } ?? 0
+                    quotaLine(tag: "永", label: extra, pct: pct,
+                              color: snapshot.topupUsedPct.map { UsageQuota.color(for: Int($0.rounded())) } ?? .blue,
+                              fillBar: snapshot.topupUsedPct != nil)
                 }
             }
         } else if quotaStore.snapshots[account.id] != nil {
@@ -304,22 +307,29 @@ struct AccountDrawerView: View {
         }
     }
 
-    private func quotaLine(label: String, pct: Int, color: Color) -> some View {
+    private func quotaLine(tag: String, label: String, pct: Int, color: Color,
+                           fillBar: Bool = true) -> some View {
         HStack(spacing: 6) {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.secondary.opacity(0.2))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.2))
+                if fillBar {
                     Capsule()
                         .fill(color)
-                        .frame(width: max(geo.size.width * CGFloat(pct) / 100,
-                                          pct > 0 ? 3 : 0))
+                        .frame(width: max(84 * CGFloat(pct) / 100, pct > 0 ? 3 : 0))
                 }
             }
-            .frame(height: 3)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            .frame(width: 84, height: 3)
+            HStack(spacing: 3) {
+                Text(tag)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Text(label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

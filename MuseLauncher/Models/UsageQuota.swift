@@ -49,20 +49,22 @@ struct UsageQuotaSnapshot {
     /// The never-resetting allowance (top-up / unlimited plan), shown next
     /// to the weekly bar so the "no weekly reset" quota is visible instead
     /// of only the base progress bar. nil when there is nothing to show.
+    /// Matches the official Settings → Usage wording: "已用X%（剩Y亿）".
     var extraQuotaLabel: String? {
         if let plan,
            plan.range(of: "无限", options: .caseInsensitive) != nil
             || plan.range(of: "unlimited", options: .caseInsensitive) != nil {
             return "总额度不限"
         }
-        if let left = topupLeftLabel, !left.isEmpty {
-            let compact = UsageQuota.compactTopUpAmount(left)
-            return compact.isEmpty ? "有永久额度" : "永久剩 \(compact)"
+        let used = topupUsedPct.map { "已用\(Int($0.rounded()))%" }
+        let left = topupLeftLabel.flatMap { UsageQuota.normalizedTopUpAmount($0) }
+            .map { "剩\($0)亿" }
+        switch (used, left) {
+        case let (u?, l?): return "\(u)（\(l)）"
+        case let (u?, nil): return u
+        case let (nil, l?): return l
+        default: return nil
         }
-        if let topup = topupUsedPct {
-            return "永久已用 \(Int(topup.rounded()))%"
-        }
-        return nil
     }
 }
 
@@ -143,14 +145,26 @@ enum UsageQuota {
     // so the "(1B tokens left)" inside the weekly line is not mistaken for
     // the top-up label and does not steal the weekly percent.
     private static let topupFallbackLabel = makeRegex(#"^\s*(?:credits?|剩余\s*tokens?|剩餘\s*tokens?|还剩\s*tokens?|還剩\s*tokens?)(?:\s|:|：|$)"#, caseInsensitive: true)
-    private static let compactAmountNumber = makeRegex(#"(\d[\d,.]*\s*[BMK]?)"#, caseInsensitive: true)
+    private static let compactAmountNumber = makeRegex(#"(\d[\d,.]*)\s*([BMK])?"#, caseInsensitive: true)
 
-    /// Shorten a remaining-top-up label ("剩余 30B tokens", "1B tokens
-    /// left") to just the amount ("30B", "1B") for the inline quota chip.
-    static func compactTopUpAmount(_ label: String) -> String {
+    /// Normalize a remaining-top-up label to a plain number of 亿 (10^8)
+    /// tokens, matching the official Chinese usage page. "30B" → "300",
+    /// "剩余 308 亿个词元" → "308", "1B tokens left" → "10".
+    static func normalizedTopUpAmount(_ label: String) -> String? {
         guard let match = firstMatch(compactAmountNumber, in: label),
-              let amount = group(match, 1, in: label) else { return "" }
-        return amount.trimmingCharacters(in: .whitespaces)
+              let number = group(match, 1, in: label),
+              let value = Double(number.replacingOccurrences(of: ",", with: "")) else { return nil }
+        let unit = group(match, 2, in: label)?.uppercased() ?? ""
+        let yi: Double
+        switch unit {
+        case "B": yi = value * 10          // 1B = 10亿
+        case "M": yi = value / 10          // 1M = 100万 = 0.1亿
+        case "K": yi = value / 100_000     // 1K = 1000 = 0.001亿
+        default:  yi = value               // 页面原本就是「亿」
+        }
+        guard yi.isFinite, yi >= 0 else { return nil }
+        if yi == yi.rounded() { return String(Int(yi)) }
+        return String(format: "%.1f", yi)
     }
 
     private static func makeRegex(_ pattern: String, caseInsensitive: Bool = false) -> NSRegularExpression {
