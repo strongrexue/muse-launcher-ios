@@ -310,6 +310,10 @@ struct AccountDrawerView: View {
     private func quotaLine(tag: String, label: String, pct: Int, color: Color,
                            fillBar: Bool = true) -> some View {
         HStack(spacing: 6) {
+            Text(tag)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .frame(width: 14, alignment: .leading)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.secondary.opacity(0.2))
                 if fillBar {
@@ -319,17 +323,12 @@ struct AccountDrawerView: View {
                 }
             }
             .frame(width: 84, height: 3)
-            HStack(spacing: 3) {
-                Text(tag)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
