@@ -49,14 +49,16 @@ struct UsageQuotaSnapshot {
     /// The never-resetting allowance (top-up / unlimited plan), shown next
     /// to the weekly bar so the "no weekly reset" quota is visible instead
     /// of only the base progress bar. nil when there is nothing to show.
-    /// Matches the official Settings → Usage wording: "已用X%（剩Y亿）".
+    /// Matches the official Settings → Usage wording, shortened for the
+    /// narrow drawer: "X%（剩Y亿）"; "已用" is omitted because the 周/永
+    /// tag plus a progress bar already make it clear this is usage.
     var extraQuotaLabel: String? {
         if let plan,
            plan.range(of: "无限", options: .caseInsensitive) != nil
             || plan.range(of: "unlimited", options: .caseInsensitive) != nil {
             return "总额度不限"
         }
-        let used = topupUsedPct.map { "已用\(Int($0.rounded()))%" }
+        let used = topupUsedPct.map { "\(Int($0.rounded()))%" }
         let left = topupLeftLabel.flatMap { UsageQuota.normalizedTopUpAmount($0) }
             .map { "剩\($0)亿" }
         switch (used, left) {

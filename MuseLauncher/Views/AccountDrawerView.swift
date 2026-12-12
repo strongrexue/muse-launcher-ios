@@ -251,7 +251,7 @@ struct AccountDrawerView: View {
         } else if let snapshot = quotaStore.snapshots[account.id],
                   let display = snapshot.barDisplay {
             VStack(alignment: .leading, spacing: 3) {
-                quotaLine(tag: "周", label: "已用\(display.pct)%", pct: display.pct,
+                quotaLine(tag: "周", label: "\(display.pct)%", pct: display.pct,
                           color: UsageQuota.color(for: display.pct))
                 if let extra = snapshot.extraQuotaLabel {
                     let pct = snapshot.topupUsedPct.map { Int($0.rounded()) } ?? 0
