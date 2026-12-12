@@ -80,8 +80,9 @@ struct AccountDrawerView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
+                            .layoutPriority(1)
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 6)
                     Button {
                         settings.theme = settings.theme == .dark ? .light : .dark
                     } label: {
@@ -89,11 +90,7 @@ struct AccountDrawerView: View {
                     }
                     .modifier(GlassButtonCompat())
                     .frame(width: 28, height: 28)
-                    Button(action: onClose) {
-                        Image(systemName: "chevron.left")
-                    }
-                    .modifier(GlassButtonCompat())
-                    .frame(width: 28, height: 28)
+                    .fixedSize()
                 }
             }
             .padding(.horizontal, 16)
